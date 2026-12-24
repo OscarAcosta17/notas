@@ -308,8 +308,8 @@ class MainActivity: FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_ICON_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "setAppIcon" -> {
-                    val alias = call.argument<String>("alias") ?: "classic"
-                    val targetClass = iconAliases[alias] ?: iconAliases.getValue("classic")
+                    val alias = call.argument<String>("alias") ?: "icon6"
+                    val targetClass = iconAliases[alias] ?: iconAliases.getValue("icon6")
 
                     try {
                         packageManager.setComponentEnabledSetting(
@@ -332,9 +332,8 @@ class MainActivity: FlutterActivity() {
                     }
                 }
                 "getAppIcon" -> {
-                    var current = "classic"
+                    var current = "icon6"
                     for ((key, cls) in iconAliases) {
-                        if (key == "classic") continue
                         val state = packageManager.getComponentEnabledSetting(ComponentName(packageName, cls))
                         if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
                             current = key

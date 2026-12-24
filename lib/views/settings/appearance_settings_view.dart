@@ -74,7 +74,7 @@ class _AppearanceSettingsViewState
     for (final opt in _appIconOptions) {
       if (opt.id == id) return opt.title;
     }
-    return 'Clásico';
+    return 'Material You';
   }
 
   static const _presetAccents = <({int? value, String label, Color? swatch})>[
@@ -114,14 +114,18 @@ class _AppearanceSettingsViewState
     final notifier = ref.read(settingsProvider.notifier);
 
     if (Platform.isWindows) {
-      final ok = await DesktopWindowService.setAppIcon(aliasKey);
+      final ok = await DesktopWindowService.setAppIcon(
+        aliasKey,
+        force: true,
+        updateShortcuts: true,
+      );
       await notifier.setAppIcon(aliasKey);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               ok
-                  ? 'Ícono de ventana y barra de tareas actualizado a ${_iconTitleFor(aliasKey)}.'
+                  ? 'Ícono de ventana, barra de tareas y accesos directos actualizado a ${_iconTitleFor(aliasKey)}.'
                   : 'Ícono ${_iconTitleFor(aliasKey)} seleccionado.',
             ),
           ),
@@ -624,10 +628,10 @@ class _AppearanceSettingsViewState
                               child: Builder(
                                 builder: (context) {
                                   final opt = _appIconOptions[i + j];
-                                  final isDefaultClassic = opt.id == 'classic' &&
+                                  final isDefaultMaterialYou = opt.id == 'icon6' &&
                                       !_appIconOptions.any(
                                         (o) =>
-                                            o.id != 'classic' &&
+                                            o.id != 'icon6' &&
                                             o.id == settings.appIcon,
                                       );
                                   return _buildIconOptionCard(
@@ -638,7 +642,7 @@ class _AppearanceSettingsViewState
                                     subtitle: opt.subtitle,
                                     assetPath: opt.assetPath,
                                     isSelected: settings.appIcon == opt.id ||
-                                        isDefaultClassic,
+                                        isDefaultMaterialYou,
                                     onTap: () => _changeIcon(opt.id),
                                   );
                                 },

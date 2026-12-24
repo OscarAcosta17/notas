@@ -351,6 +351,11 @@ bool Win32Window::SetWindowIconFromFile(const std::wstring& ico_path) {
 
   HICON new_big = static_cast<HICON>(LoadImageW(
       nullptr, ico_path.c_str(), IMAGE_ICON, big_w, big_h, LR_LOADFROMFILE));
+  if (!new_big) {
+    new_big = static_cast<HICON>(LoadImageW(
+        nullptr, ico_path.c_str(), IMAGE_ICON, 0, 0,
+        LR_LOADFROMFILE | LR_DEFAULTSIZE));
+  }
   HICON new_small = static_cast<HICON>(LoadImageW(
       nullptr, ico_path.c_str(), IMAGE_ICON, small_w, small_h,
       LR_LOADFROMFILE));
@@ -362,6 +367,8 @@ bool Win32Window::SetWindowIconFromFile(const std::wstring& ico_path) {
   if (new_big) {
     SendMessageW(window_handle_, WM_SETICON, ICON_BIG,
                  reinterpret_cast<LPARAM>(new_big));
+    SetClassLongPtrW(window_handle_, GCLP_HICON,
+                     reinterpret_cast<LONG_PTR>(new_big));
     if (custom_big_icon_) {
       DestroyIcon(custom_big_icon_);
     }
@@ -371,11 +378,17 @@ bool Win32Window::SetWindowIconFromFile(const std::wstring& ico_path) {
   if (new_small) {
     SendMessageW(window_handle_, WM_SETICON, ICON_SMALL,
                  reinterpret_cast<LPARAM>(new_small));
+    SetClassLongPtrW(window_handle_, GCLP_HICONSM,
+                     reinterpret_cast<LONG_PTR>(new_small));
     if (custom_small_icon_) {
       DestroyIcon(custom_small_icon_);
     }
     custom_small_icon_ = new_small;
   }
+
+  SetWindowPos(window_handle_, nullptr, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                   SWP_FRAMECHANGED);
 
   return true;
 }

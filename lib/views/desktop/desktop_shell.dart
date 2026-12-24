@@ -517,12 +517,13 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     String appIcon,
   ) {
     final iconAsset = switch (appIcon) {
+      'classic' => 'assets/icon.jpg',
       'icon2' => 'assets/icon2.png',
       'icon3' => 'assets/icon_a17_cristal.png',
       'icon4' => 'assets/icon_a17_capsulas.png',
       'icon5' => 'assets/icon_a17_libreta.png',
       'icon6' => 'assets/icon_a17_tonal.png',
-      _ => 'assets/icon.jpg',
+      _ => 'assets/icon_a17_tonal.png',
     };
 
     return Container(

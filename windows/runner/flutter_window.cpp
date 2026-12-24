@@ -2,10 +2,13 @@
 
 #include <flutter/standard_method_codec.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#include <shobjidl.h>
 
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -63,6 +66,97 @@ bool TryGetString(const flutter::EncodableMap& map,
     return true;
   }
   return false;
+}
+
+bool TryGetBool(const flutter::EncodableMap& map,
+                const char* key,
+                bool* out_value) {
+  const auto it = map.find(flutter::EncodableValue(key));
+  if (it == map.end()) {
+    return false;
+  }
+  if (const auto* val = std::get_if<bool>(&it->second)) {
+    *out_value = *val;
+    return true;
+  }
+  return false;
+}
+
+bool UpdateShortcutIcon(const std::wstring& lnk_path,
+                        const std::wstring& ico_path) {
+  if (lnk_path.empty() || ico_path.empty()) {
+    return false;
+  }
+  if (GetFileAttributesW(lnk_path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+    return false;
+  }
+
+  IShellLinkW* shell_link = nullptr;
+  HRESULT hr = CoCreateInstance(
+      CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW,
+      reinterpret_cast<void**>(&shell_link));
+  if (FAILED(hr) || !shell_link) {
+    return false;
+  }
+
+  IPersistFile* persist_file = nullptr;
+  hr = shell_link->QueryInterface(
+      IID_IPersistFile, reinterpret_cast<void**>(&persist_file));
+  bool updated = false;
+  if (SUCCEEDED(hr) && persist_file) {
+    hr = persist_file->Load(lnk_path.c_str(), STGM_READWRITE);
+    if (SUCCEEDED(hr)) {
+      if (SUCCEEDED(shell_link->SetIconLocation(ico_path.c_str(), 0)) &&
+          SUCCEEDED(persist_file->Save(lnk_path.c_str(), TRUE))) {
+        updated = true;
+        SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
+                       lnk_path.c_str(), nullptr);
+      }
+    }
+    persist_file->Release();
+  }
+  shell_link->Release();
+  return updated;
+}
+
+void UpdateAppShortcutsIcons(const std::wstring& ico_path) {
+  if (ico_path.empty()) {
+    return;
+  }
+
+  std::vector<std::wstring> candidates;
+  PWSTR known_dir = nullptr;
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Desktop, 0, nullptr, &known_dir)) &&
+      known_dir) {
+    candidates.push_back(std::wstring(known_dir) + L"\\NotasApp.lnk");
+    CoTaskMemFree(known_dir);
+    known_dir = nullptr;
+  }
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Programs, 0, nullptr, &known_dir)) &&
+      known_dir) {
+    candidates.push_back(std::wstring(known_dir) + L"\\NotasApp\\NotasApp.lnk");
+    CoTaskMemFree(known_dir);
+    known_dir = nullptr;
+  }
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr,
+                                     &known_dir)) &&
+      known_dir) {
+    candidates.push_back(
+        std::wstring(known_dir) +
+        L"\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar\\NotasApp.lnk");
+    CoTaskMemFree(known_dir);
+    known_dir = nullptr;
+  }
+
+  bool any_updated = false;
+  for (const auto& lnk : candidates) {
+    if (UpdateShortcutIcon(lnk, ico_path)) {
+      any_updated = true;
+    }
+  }
+  if (any_updated) {
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+  }
 }
 
 }  // namespace
@@ -130,6 +224,11 @@ bool FlutterWindow::OnCreate() {
                               static_cast<int>(utf8_path->size()),
                               &wide_path[0], needed);
           const bool ok = SetWindowIconFromFile(wide_path);
+          bool update_shortcuts = false;
+          TryGetBool(*args, "updateShortcuts", &update_shortcuts);
+          if (ok && update_shortcuts) {
+            UpdateAppShortcutsIcons(wide_path);
+          }
           result->Success(flutter::EncodableValue(ok));
           return;
         }

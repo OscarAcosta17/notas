@@ -8,6 +8,21 @@ Aplicación multiplataforma (**Android** y **Windows PC**), *local-first* y sin 
 
 Encuentra a continuación el historial de versiones de la aplicación y sus instaladores oficiales para **Android (.apk)** y **Windows PC (.exe instalador / .zip portable)**.
 
+### [v1.4.4] - Ícono Material You Predeterminado y Cambio Real de Ícono en Windows
+**Fecha**: Diciembre 2026
+
+**📦 Enlace de Descarga:** [NotasApp-v1.4.4.apk](https://github.com/OscarAcosta17/notas/releases/download/v1.4.4/NotasApp-v1.4.4.apk) · [NotasApp-Setup-v1.4.4.exe](https://github.com/OscarAcosta17/notas/releases/download/v1.4.4/NotasApp-Setup-v1.4.4.exe) · [NotasApp-Windows-v1.4.4.zip](https://github.com/OscarAcosta17/notas/releases/download/v1.4.4/NotasApp-Windows-v1.4.4.zip)
+
+#### ✨ Novedades y Mejoras:
+* **🎨 Nuevo Ícono Predeterminado (Material You — Dúotono Tonal):**
+  * **Material You** ahora es el ícono oficial por defecto en Android, Windows, el instalador y la barra lateral de escritorio.
+* **🖥️ Cambio de Ícono Real en Windows:**
+  * Al elegir cualquiera de los 6 íconos en **Apariencia → Ícono de la App (Windows)**, ahora se actualiza tanto la ventana y barra de tareas en vivo como tus accesos directos del **Escritorio**, **Menú Inicio** y barra anclada.
+* **🔄 Confirmación de Actualización Automática sin Errores:**
+  * Junto con la corrección de reinicio introducida en `v1.4.3`, al actualizar de `1.4.3` a `1.4.4` la app se instala en segundo plano y se vuelve a abrir sola sin ningún aviso de error.
+
+---
+
 ### [v1.4.3] - Google Drive Listo en 1 Clic y Reinicio Automático en Windows
 **Fecha**: Diciembre 2026
 

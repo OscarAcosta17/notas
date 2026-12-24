@@ -13,7 +13,7 @@
     <application
         android:label="NotasApp"
         android:name="${applicationName}"
-        android:icon="@mipmap/launcher_icon"
+        android:icon="@mipmap/launcher_icon_6"
         android:allowBackup="false"
         android:networkSecurityConfig="@xml/network_security_config"
         android:requestLegacyExternalStorage="true"
@@ -49,7 +49,7 @@
         <!-- Default Icon Alias -->
         <activity-alias
             android:name=".MainActivityAlias"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/launcher_icon"
             android:targetActivity=".MainActivity">
@@ -114,7 +114,7 @@
         <!-- Android 17 Material You Tonal Icon Alias -->
         <activity-alias
             android:name="com.example.notas.Icon6"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/launcher_icon_6"
             android:targetActivity=".MainActivity">

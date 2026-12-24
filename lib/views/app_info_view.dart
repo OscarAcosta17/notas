@@ -110,12 +110,13 @@ class _AppInfoViewState extends State<AppInfoView> {
                     builder: (context, ref, _) {
                       final appIcon = ref.watch(settingsProvider).appIcon;
                       final assetPath = switch (appIcon) {
+                        'classic' => 'assets/icon.jpg',
                         'icon2' => 'assets/icon2.png',
                         'icon3' => 'assets/icon_a17_cristal.png',
                         'icon4' => 'assets/icon_a17_capsulas.png',
                         'icon5' => 'assets/icon_a17_libreta.png',
                         'icon6' => 'assets/icon_a17_tonal.png',
-                        _ => 'assets/icon.jpg',
+                        _ => 'assets/icon_a17_tonal.png',
                       };
                       return ClipRRect(
                         borderRadius: BorderRadius.circular(20),

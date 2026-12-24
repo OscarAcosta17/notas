@@ -57,16 +57,20 @@ class DesktopWindowService {
     }
   }
 
-  /// Extracts the selected `.ico` asset and updates the live Win32 window and
-  /// taskbar icons via `WM_SETICON`.
-  static Future<bool> setAppIcon(String iconKey) async {
+  /// Extracts the selected `.ico` asset and updates the live Win32 window,
+  /// taskbar, and optionally existing Windows shortcuts (`.lnk`).
+  static Future<bool> setAppIcon(
+    String iconKey, {
+    bool force = false,
+    bool updateShortcuts = false,
+  }) async {
     if (!Platform.isWindows ||
         Platform.environment.containsKey('FLUTTER_TEST')) {
       return false;
     }
 
-    final resolvedKey = _validIconKeys.contains(iconKey) ? iconKey : 'icon3';
-    if (_lastIconKey == resolvedKey) return true;
+    final resolvedKey = _validIconKeys.contains(iconKey) ? iconKey : 'icon6';
+    if (!force && _lastIconKey == resolvedKey) return true;
 
     try {
       final assetBytes = await rootBundle.load('assets/win_icons/$resolvedKey.ico');
@@ -84,7 +88,10 @@ class DesktopWindowService {
 
       final ok = await _channel.invokeMethod<bool>(
         'setWindowIcon',
-        <String, Object>{'path': icoFile.path},
+        <String, Object>{
+          'path': icoFile.path,
+          'updateShortcuts': updateShortcuts,
+        },
       );
       if (ok == true) {
         _lastIconKey = resolvedKey;

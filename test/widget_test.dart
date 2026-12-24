@@ -199,7 +199,7 @@ void main() {
       expect(initial.surfaceStyle, 'tonal');
       expect(initial.cardRadiusStyle, 'expresivo');
       expect(initial.subjectColorStyle, 'mixto');
-      expect(initial.appIcon, 'classic');
+      expect(initial.appIcon, 'icon6');
       expect(initial.hapticsEnabled, isTrue);
 
       await notifier.setUseDynamicColor(true);
