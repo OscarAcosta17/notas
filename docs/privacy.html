@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Política de Privacidad — NotasApp</title>
+  <style>
+    :root {
+      --bg: #0b111b;
+      --surface: #131c2b;
+      --border: #243248;
+      --text: #eef3f8;
+      --muted: #9eb0c4;
+      --accent: #3b82f6;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f8fb;
+        --surface: #ffffff;
+        --border: #dce4ee;
+        --text: #111827;
+        --muted: #4b5563;
+        --accent: #2563eb;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    main {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 40px 20px 64px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      margin-top: 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.9rem; }
+    h2 { margin: 0 0 10px; font-size: 1.2rem; }
+    p, li { color: var(--muted); }
+    strong { color: var(--text); }
+    a { color: var(--accent); text-decoration: none; }
+    .meta { color: var(--muted); font-size: 0.92rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <p><a href="./">← Volver a NotasApp</a></p>
+    <h1>Política de Privacidad de NotasApp</h1>
+    <p class="meta">Última actualización: diciembre de 2026 · Android (<code>com.example.notas</code>) y Windows PC</p>
+
+    <section class="card">
+      <h2>1. Almacenamiento 100% local en tu dispositivo</h2>
+      <p>
+        <strong>NotasApp</strong> es una aplicación <em>local-first</em>. No opera servidores propios, no muestra publicidad, no utiliza rastreadores ni recopila analíticas o telemetría de uso.
+      </p>
+      <ul>
+        <li><strong>Datos académicos:</strong> tus semestres, ramos, evaluaciones, notas, horario, agenda y preferencias se almacenan localmente en tu dispositivo mediante SQLite.</li>
+        <li><strong>Conexión opcional con Aula USM:</strong> si inicias sesión en Aula USM desde la app, la conexión se realiza directamente desde tu dispositivo hacia los servidores de la universidad; ninguna credencial se envía a servidores de terceros.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>2. Uso de Google Drive (permiso limitado <code>drive.file</code>)</h2>
+      <p>
+        La sincronización con Google Drive es <strong>completamente opcional</strong>. Si decides conectar tu cuenta desde <strong>Datos y Almacenamiento</strong>:
+      </p>
+      <ul>
+        <li><strong>Permiso mínimo:</strong> NotasApp solicita únicamente el alcance <code>https://www.googleapis.com/auth/drive.file</code> y la consulta básica del correo de la cuenta conectada para mostrarlo dentro de la configuración.</li>
+        <li><strong>Acceso aislado a tu carpeta:</strong> NotasApp solo crea y administra la carpeta que tú elijas en Google Drive (por defecto <code>NotasApp/</code>), junto con sus subcarpetas <code>Respaldos/</code> y <code>Aula USM/</code>, para sincronizar tus datos y copias entre tu teléfono y tu PC. <strong>NotasApp nunca lee, lista, modifica ni elimina otros archivos de tu Google Drive.</strong></li>
+        <li><strong>Cumplimiento de Uso Limitado (Limited Use):</strong> el uso y la transferencia de información recibida de las APIs de Google por parte de NotasApp cumple con la <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">Política de Datos de Usuario de los Servicios API de Google</a>, incluidos los requisitos de Uso Limitado. Tus datos nunca se venden, comparten con terceros ni se usan para publicidad o entrenamiento de modelos.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>3. Comprobación de actualizaciones</h2>
+      <p>
+        Para avisarte cuando existe una nueva versión, NotasApp realiza una consulta HTTPS de solo lectura a la API pública de GitHub Releases (<code>OscarAcosta17/notas</code>).
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>4. Revocación y eliminación de datos</h2>
+      <ul>
+        <li>Puedes desconectar Google Drive en cualquier momento desde <strong>Datos y Almacenamiento → Cuenta y Carpeta → Desconectar</strong> o revocar el acceso en <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Permisos de tu cuenta de Google</a>.</li>
+        <li>Puedes eliminar tu carpeta respaldada directamente desde Google Drive y borrar los datos locales desde tu dispositivo o desinstalando la aplicación.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>5. Contacto / Privacy Policy (English summary)</h2>
+      <p>
+        <strong>English summary:</strong> NotasApp is a local-first university grade, schedule, and course-material manager for Android and Windows with no developer servers, ads, or telemetry. Optional Google Drive sync uses only the non-sensitive <code>drive.file</code> scope to manage the user-selected folder (default <code>NotasApp/</code>) with academic backups and optional Aula USM files, strictly adhering to the Google API Services User Data Policy (Limited Use). No user data is collected, sold, or shared with third parties.
+      </p>
+      <p>
+        Consultas o soporte: <a href="https://github.com/OscarAcosta17/notas/issues">https://github.com/OscarAcosta17/notas/issues</a>
+      </p>
+    </section>
+  </main>
+</body>
+</html>

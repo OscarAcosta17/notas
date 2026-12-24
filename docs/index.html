@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NotasApp — Gestión Universitaria para Android y Windows</title>
+  <style>
+    :root {
+      --bg: #0b111b;
+      --surface: #131c2b;
+      --border: #243248;
+      --text: #eef3f8;
+      --muted: #9eb0c4;
+      --accent: #3b82f6;
+      --accent-ink: #ffffff;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f8fb;
+        --surface: #ffffff;
+        --border: #dce4ee;
+        --text: #111827;
+        --muted: #4b5563;
+        --accent: #2563eb;
+        --accent-ink: #ffffff;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    main {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 48px 20px 64px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.16);
+      color: var(--accent);
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 14px;
+    }
+    h1 { font-size: 2.3rem; margin: 0 0 12px; line-height: 1.15; }
+    .lead { font-size: 1.1rem; color: var(--muted); margin: 0 0 28px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 36px; }
+    .btn {
+      display: inline-block;
+      padding: 12px 20px;
+      border-radius: 12px;
+      text-decoration: none;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: var(--surface);
+    }
+    .btn.primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: transparent;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 20px;
+    }
+    .card h2 { font-size: 1.05rem; margin: 0 0 6px; }
+    .card p { margin: 0; color: var(--muted); font-size: 0.94rem; }
+    footer {
+      margin-top: 44px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      justify-content: space-between;
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <span class="badge">Código Abierto · Android &amp; Windows</span>
+    <h1>NotasApp</h1>
+    <p class="lead">
+      Gestión académica universitaria local-first: simula tus calificaciones, organiza tu horario y agenda, conecta con Aula USM y respalda tus datos en tu propio Google Drive.
+    </p>
+
+    <div class="actions">
+      <a class="btn primary" href="https://github.com/OscarAcosta17/notas/releases/latest">Descargar última versión</a>
+      <a class="btn" href="https://github.com/OscarAcosta17/notas">Código fuente en GitHub</a>
+      <a class="btn" href="./privacy.html">Política de privacidad</a>
+    </div>
+
+    <div class="grid">
+      <section class="card">
+        <h2>Notas, Horario y Agenda</h2>
+        <p>Cálculo y simulación de promedios (escalas 0–100 y 1–7), fórmulas personalizadas, bloques horarios semanales y recordatorios locales.</p>
+      </section>
+      <section class="card">
+        <h2>Aula USM y Obsidian</h2>
+        <p>Descarga organizada de materiales de tus cursos directamente en tu dispositivo con índices Markdown listos para Obsidian.</p>
+      </section>
+      <section class="card">
+        <h2>Sincronización con Google Drive</h2>
+        <p>Conexión opcional en un toque usando únicamente el permiso mínimo <code>drive.file</code> sobre la carpeta que tú elijas.</p>
+      </section>
+    </div>
+
+    <footer>
+      <span>NotasApp · Oscar Acosta</span>
+      <span>
+        <a href="./privacy.html">Política de Privacidad</a> ·
+        <a href="https://github.com/OscarAcosta17/notas/issues">Soporte</a>
+      </span>
+    </footer>
+  </main>
+</body>
+</html>
