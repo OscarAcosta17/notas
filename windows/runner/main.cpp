@@ -64,7 +64,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                             static_cast<unsigned int>(origin_y > 0 ? origin_y : 0));
   Win32Window::Size size(static_cast<unsigned int>(target_w),
                          static_cast<unsigned int>(target_h));
-  if (!window.Create(L"NotasApp - Gestión Universitaria", origin, size)) {
+  if (!window.Create(L"NotasApp - Gesti\u00F3n Universitaria", origin, size)) {
     if (SUCCEEDED(com_hr)) {
       ::CoUninitialize();
     }
