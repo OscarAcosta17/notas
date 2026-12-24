@@ -8,6 +8,19 @@ Aplicación multiplataforma (**Android** y **Windows PC**), *local-first* y sin 
 
 Encuentra a continuación el historial de versiones de la aplicación y sus instaladores oficiales para **Android (.apk)** y **Windows PC (.exe instalador / .zip portable)**.
 
+### [v1.4.3] - Google Drive Listo en 1 Clic y Reinicio Automático en Windows
+**Fecha**: Diciembre 2026
+
+**📦 Enlace de Descarga:** [NotasApp-v1.4.3.apk](https://github.com/OscarAcosta17/notas/releases/download/v1.4.3/NotasApp-v1.4.3.apk) · [NotasApp-Setup-v1.4.3.exe](https://github.com/OscarAcosta17/notas/releases/download/v1.4.3/NotasApp-Setup-v1.4.3.exe) · [NotasApp-Windows-v1.4.3.zip](https://github.com/OscarAcosta17/notas/releases/download/v1.4.3/NotasApp-Windows-v1.4.3.zip)
+
+#### ✨ Novedades y Mejoras:
+* **☁️ Inicio de Sesión con Google Drive Integrado (Windows y Android):**
+  * Ya no se requiere configuración manual: pulsa **Conectar con Google**, elige tu cuenta y selecciona el nombre de tu carpeta en Google Drive (por defecto `NotasApp`) para sincronizar tus Ramos, **Respaldos** y archivos de **Aula USM** entre PC y Android.
+* **🔄 Reinicio Automático Reparado en Actualizaciones de Windows:**
+  * Corrección en el paso final del actualizador de Windows para que, tras instalar la nueva versión en segundo plano, **NotasApp** se vuelva a abrir automáticamente sin mostrar errores.
+
+---
+
 ### [v1.4.2] - Actualizador de Windows Reparado y Conexión Simple con Google Drive
 **Fecha**: Diciembre 2026
 
