@@ -365,6 +365,8 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  *app-release.a
       expect(script, contains(r'$vbsPath = '));
       expect(script, contains(r'$innoArgsLine = ($innoArgs -join '));
       expect(script, contains('Stop-Process -Id \$currentPid -Force'));
+      expect(script, contains('[System.IO.Path]::GetDirectoryName('));
+      expect(script, isNot(contains('Split-Path -LiteralPath')));
 
       if (Platform.isWindows) {
         final tmp = Directory.systemTemp.createTempSync('notas_ps_ast_');

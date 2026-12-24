@@ -365,7 +365,7 @@ try {
       \$targetExe = Resolve-InstalledExe -PreferredDir \$appDir -FallbackExe \$currentExe
       Write-UpdateLog "Relanzando aplicación: \$targetExe"
       if (Test-Path -LiteralPath \$targetExe) {
-        Start-Process -FilePath \$targetExe -WorkingDirectory (Split-Path -LiteralPath \$targetExe -Parent)
+        Start-Process -FilePath \$targetExe -WorkingDirectory ([System.IO.Path]::GetDirectoryName(\$targetExe))
       }
     } else {
       Write-UpdateLog "Fallo silencioso (ExitCode=\$(\$proc.ExitCode)). Abriendo instalador interactivo."
