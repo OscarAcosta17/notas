@@ -813,9 +813,7 @@ class _AulaViewState extends State<AulaView> with AutomaticKeepAliveClientMixin 
                             _isAuthenticating ? null : _handlePrimaryAuthTap,
                         style: FilledButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
+                          shape: const StadiumBorder(),
                         ),
                         icon: _isAuthenticating
                             ? const SizedBox(
@@ -834,9 +832,7 @@ class _AulaViewState extends State<AulaView> with AutomaticKeepAliveClientMixin 
                         onPressed: _isAuthenticating ? null : _openPairing,
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
+                          shape: const StadiumBorder(),
                         ),
                         icon: const Icon(Icons.qr_code_scanner_rounded),
                         label: const Text('Emparejar con PC (QR / PIN)'),

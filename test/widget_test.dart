@@ -289,21 +289,6 @@ void main() {
       expect(find.text('OLED puro'), findsOneWidget);
       expect(find.text('Color Destacado (Terciario)'), findsOneWidget);
 
-      await tapCentered('Google M3');
-      await tapCentered('One UI 7');
-      await tapCentered('Cristal');
-      await tapCentered('Dock clásico');
-      expect(find.text('Flotante + FAB'), findsOneWidget);
-      expect(find.text('Cabecera'), findsOneWidget);
-
-      await tester.scrollUntilVisible(find.text('Intensidad de desenfoque'), 180);
-      await Scrollable.ensureVisible(tester.element(find.text('Sutil')), alignment: 0.5);
-      await tester.pumpAndSettle();
-      expect(find.text('Sólido'), findsOneWidget);
-      expect(find.text('Sutil'), findsOneWidget);
-      expect(find.text('Intenso'), findsOneWidget);
-
-      await tapCentered('Sutil');
       await tapCentered('Cuadrícula');
       expect(find.text('Columnas en Cuadrícula'), findsOneWidget);
       await tapCentered('Degradado Izq ➔ Der');
@@ -321,6 +306,23 @@ void main() {
       await tapCentered('Minimalista (Nuevo)');
       expect(find.text('Clásico'), findsOneWidget);
       expect(find.text('Minimalista (Nuevo)'), findsOneWidget);
+
+      await tapCentered('Personalización avanzada');
+      await tapCentered('Google M3');
+      await tapCentered('One UI 7');
+      await tapCentered('Cristal');
+      await tapCentered('Dock clásico');
+      expect(find.text('Flotante + FAB'), findsOneWidget);
+      expect(find.text('Cabecera'), findsOneWidget);
+
+      await tester.scrollUntilVisible(find.text('Intensidad de desenfoque'), 180);
+      await Scrollable.ensureVisible(tester.element(find.text('Sutil')), alignment: 0.5);
+      await tester.pumpAndSettle();
+      expect(find.text('Sólido'), findsOneWidget);
+      expect(find.text('Sutil'), findsOneWidget);
+      expect(find.text('Intenso'), findsOneWidget);
+
+      await tapCentered('Sutil');
     });
 
     testWidgets('SemestreDetailView displays subject cards and supports long-press selection',
@@ -669,41 +671,31 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Sincronización Multiplataforma (Android y PC)'), findsOneWidget);
-      expect(find.text('Google Drive (Obsidian Sync)'), findsOneWidget);
-      expect(find.text('Subir a Google Drive'), findsOneWidget);
-      expect(find.text('Descargar de Google Drive'), findsOneWidget);
+      expect(find.text('Google Drive — Nube Unificada'), findsOneWidget);
+      expect(find.text('Conectar Google'), findsOneWidget);
+      expect(find.text('Sincronizar Ahora'), findsOneWidget);
+      expect(find.text('Restaurar y Copias'), findsOneWidget);
+      expect(find.text('Incluir archivos de Aula USM en Drive'), findsOneWidget);
 
+      final advFinder = find.text('Opciones avanzadas y respaldo local');
       await tester.scrollUntilVisible(
-        find.text('Nube Privada (GitHub Gist)'),
+        advFinder,
         200,
         scrollable: find.byType(Scrollable),
       );
-      expect(find.text('Nube Privada (GitHub Gist)'), findsOneWidget);
+      await tester.tap(advFinder);
+      await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
-        find.text('Subir a la Nube'),
+        find.text('GitHub Gist Privado'),
         200,
         scrollable: find.byType(Scrollable),
       );
-      expect(find.text('Subir a la Nube'), findsOneWidget);
-      expect(find.text('Descargar de la Nube'), findsOneWidget);
-
-      await tester.scrollUntilVisible(
-        find.text('Carpeta Sincronizada (Drive / OneDrive)'),
-        200,
-        scrollable: find.byType(Scrollable),
-      );
-      expect(find.text('Carpeta Sincronizada (Drive / OneDrive)'), findsOneWidget);
-
-      await tester.scrollUntilVisible(
-        find.text('Importar Datos (.json o .db)'),
-        200,
-        scrollable: find.byType(Scrollable),
-      );
-      expect(find.text('Exportar Paquete Completo (.json)'), findsOneWidget);
+      expect(find.text('Exportar Paquete (.json)'), findsOneWidget);
       expect(find.text('Exportar Base SQLite (.db)'), findsOneWidget);
       expect(find.text('Importar Datos (.json o .db)'), findsOneWidget);
+      expect(find.text('Carpeta Sincronizada (Drive / OneDrive)'), findsOneWidget);
+      expect(find.text('GitHub Gist Privado'), findsOneWidget);
     });
 
     test('BugReportService records error logs and builds GitHub issue Markdown and URI',
@@ -1139,7 +1131,34 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Apariencia'), findsWidgets);
-      expect(find.text('Datos y Respaldo'), findsOneWidget);
+      expect(find.text('Datos y Drive'), findsOneWidget);
+    });
+
+    testWidgets('AppearanceSettingsView hides Android-only controls in desktop mode',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: AppearanceSettingsView(embeddedInDesktop: true),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Colores del sistema (Material You)'), findsNothing);
+      expect(find.text('Personalización avanzada'), findsNothing);
+      expect(find.text('Vibración háptica'), findsNothing);
+      expect(find.text('Barra de Navegación'), findsNothing);
+      expect(find.text('Ícono de la App (Windows)'), findsOneWidget);
+      expect(find.text('Cristal A+'), findsOneWidget);
+      expect(find.text('Minimalista (Nuevo)'), findsOneWidget);
     });
   });
 }

@@ -1,14 +1,27 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
-/// Synchronizes Windows 11 DWM titlebar colors, border color, and rounded
-/// chrome with the active Flutter theme without adding extra native plugins.
+/// Synchronizes Windows 11 DWM titlebar colors, border color, rounded chrome,
+/// and live window/taskbar icon with the active Flutter theme without adding
+/// extra native plugins.
 class DesktopWindowService {
   static const MethodChannel _channel =
       MethodChannel('com.example.notas/desktop_window');
 
+  static const Set<String> _validIconKeys = {
+    'classic',
+    'icon2',
+    'icon3',
+    'icon4',
+    'icon5',
+    'icon6',
+  };
+
   static String? _lastSignature;
+  static String? _lastIconKey;
 
   static Future<void> syncTheme({
     required bool isDark,
@@ -41,6 +54,46 @@ class DesktopWindowService {
       // Ignored on older builds or unsupported hosts.
     } catch (_) {
       // Never block rendering if DWM rejects an attribute.
+    }
+  }
+
+  /// Extracts the selected `.ico` asset and updates the live Win32 window and
+  /// taskbar icons via `WM_SETICON`.
+  static Future<bool> setAppIcon(String iconKey) async {
+    if (!Platform.isWindows ||
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return false;
+    }
+
+    final resolvedKey = _validIconKeys.contains(iconKey) ? iconKey : 'icon3';
+    if (_lastIconKey == resolvedKey) return true;
+
+    try {
+      final assetBytes = await rootBundle.load('assets/win_icons/$resolvedKey.ico');
+      final supportDir = await getApplicationSupportDirectory();
+      final iconsDir = Directory(p.join(supportDir.path, 'icons'));
+      if (!await iconsDir.exists()) {
+        await iconsDir.create(recursive: true);
+      }
+      final icoFile = File(p.join(iconsDir.path, '$resolvedKey.ico'));
+      final rawBytes = assetBytes.buffer.asUint8List(
+        assetBytes.offsetInBytes,
+        assetBytes.lengthInBytes,
+      );
+      await icoFile.writeAsBytes(rawBytes, flush: true);
+
+      final ok = await _channel.invokeMethod<bool>(
+        'setWindowIcon',
+        <String, Object>{'path': icoFile.path},
+      );
+      if (ok == true) {
+        _lastIconKey = resolvedKey;
+      }
+      return ok == true;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
     }
   }
 }

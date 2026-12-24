@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -963,6 +964,28 @@ class _UpdateScreenState extends State<UpdateScreen> {
       if (Platform.isWindows) {
         await _installWindowsUpdate(finalFile);
         return;
+      }
+      if (Platform.isAndroid) {
+        try {
+          const updaterChannel = MethodChannel('com.example.notas/updater');
+          final launched = await updaterChannel.invokeMethod<bool>(
+            'installApk',
+            {'path': finalFile.path},
+          );
+          if (launched == true) {
+            if (!mounted) return;
+            setState(() {
+              _hasError = false;
+              _status =
+                  'Instalador abierto. Si cancelaste la ventana de Android, puedes pulsar Instalar Ahora de nuevo.';
+            });
+            return;
+          }
+        } on MissingPluginException {
+          // Fall back to OpenFilex below
+        } catch (_) {
+          // Fall back to OpenFilex below
+        }
       }
       final result = await OpenFilex.open(
         finalFile.path,

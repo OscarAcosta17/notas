@@ -71,6 +71,7 @@ class NotasApp extends ConsumerWidget {
       cardRadiusStyle: s.cardRadiusStyle,
       subjectColorStyle: s.subjectColorStyle,
       hapticsEnabled: s.hapticsEnabled,
+      appIcon: s.appIcon,
     )));
 
     return DynamicColorBuilder(
@@ -113,6 +114,7 @@ class NotasApp extends ConsumerWidget {
                       : const Color(0xFFCBD5E1),
                   backdropType: 3,
                 );
+                DesktopWindowService.setAppIcon(themeCfg.appIcon);
               });
             }
             return AnnotatedRegion<SystemUiOverlayStyle>(

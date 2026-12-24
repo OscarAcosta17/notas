@@ -249,6 +249,15 @@ Win32Window::MessageHandler(HWND hwnd,
 void Win32Window::Destroy() {
   OnDestroy();
 
+  if (custom_big_icon_) {
+    DestroyIcon(custom_big_icon_);
+    custom_big_icon_ = nullptr;
+  }
+  if (custom_small_icon_) {
+    DestroyIcon(custom_small_icon_);
+    custom_small_icon_ = nullptr;
+  }
+
   if (window_handle_) {
     DestroyWindow(window_handle_);
     window_handle_ = nullptr;
@@ -328,6 +337,47 @@ void Win32Window::ApplyDesktopChrome(bool is_dark,
     DwmSetWindowAttribute(window_handle_, kDwmSystemBackdropType,
                           &backdrop_type, sizeof(backdrop_type));
   }
+}
+
+bool Win32Window::SetWindowIconFromFile(const std::wstring& ico_path) {
+  if (!window_handle_ || ico_path.empty()) {
+    return false;
+  }
+
+  const int big_w = GetSystemMetrics(SM_CXICON);
+  const int big_h = GetSystemMetrics(SM_CYICON);
+  const int small_w = GetSystemMetrics(SM_CXSMICON);
+  const int small_h = GetSystemMetrics(SM_CYSMICON);
+
+  HICON new_big = static_cast<HICON>(LoadImageW(
+      nullptr, ico_path.c_str(), IMAGE_ICON, big_w, big_h, LR_LOADFROMFILE));
+  HICON new_small = static_cast<HICON>(LoadImageW(
+      nullptr, ico_path.c_str(), IMAGE_ICON, small_w, small_h,
+      LR_LOADFROMFILE));
+
+  if (!new_big && !new_small) {
+    return false;
+  }
+
+  if (new_big) {
+    SendMessageW(window_handle_, WM_SETICON, ICON_BIG,
+                 reinterpret_cast<LPARAM>(new_big));
+    if (custom_big_icon_) {
+      DestroyIcon(custom_big_icon_);
+    }
+    custom_big_icon_ = new_big;
+  }
+
+  if (new_small) {
+    SendMessageW(window_handle_, WM_SETICON, ICON_SMALL,
+                 reinterpret_cast<LPARAM>(new_small));
+    if (custom_small_icon_) {
+      DestroyIcon(custom_small_icon_);
+    }
+    custom_small_icon_ = new_small;
+  }
+
+  return true;
 }
 
 void Win32Window::UpdateTheme(HWND const window) {

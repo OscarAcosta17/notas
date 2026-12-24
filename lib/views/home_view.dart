@@ -994,9 +994,6 @@ class _ExpressiveBottomNavigation extends StatelessWidget {
                             decoration: BoxDecoration(
                               color: selected ? tokens.accentContainer : Colors.transparent,
                               borderRadius: BorderRadius.circular(AppTheme.radiusFull),
-                              border: selected
-                                  ? Border.all(color: tokens.accentColor.withValues(alpha: 0.25))
-                                  : null,
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -1225,17 +1222,12 @@ class _ExpressiveBottomNavigation extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: isOneUi ? tokens.accentColor : tokens.accentContainer,
                       borderRadius: BorderRadius.circular(pillRadius),
-                      border: isOneUi
-                          ? null
-                          : Border.all(
-                              color: tokens.accentColor.withValues(alpha: 0.25),
-                            ),
                       boxShadow: isOneUi
                           ? [
                               BoxShadow(
-                                color: tokens.accentColor.withValues(alpha: 0.35),
-                                blurRadius: 12,
-                                offset: const Offset(0, 3),
+                                color: tokens.accentColor.withValues(alpha: 0.28),
+                                blurRadius: 10,
+                                offset: const Offset(0, 2),
                               ),
                             ]
                           : null,

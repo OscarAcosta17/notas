@@ -327,12 +327,9 @@ class SemestreDetailViewState extends ConsumerState<SemestreDetailView> {
               height: 44,
               decoration: BoxDecoration(
                 color: isDark
-                    ? scheme.surfaceContainerLow
-                    : scheme.surfaceContainerHigh.withValues(alpha: 0.72),
+                    ? scheme.surfaceContainerHigh.withValues(alpha: 0.78)
+                    : scheme.surfaceContainerHigh.withValues(alpha: 0.85),
                 borderRadius: BorderRadius.circular(AppTheme.radiusFull),
-                border: Border.all(
-                  color: scheme.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.55),
-                ),
               ),
               child: Row(
                 children: [
@@ -380,14 +377,8 @@ class SemestreDetailViewState extends ConsumerState<SemestreDetailView> {
             child: Material(
               color: viewCfg.isCompactList
                   ? tokens.accentContainer
-                  : (isDark ? scheme.surfaceContainerLow : scheme.surfaceContainerHigh.withValues(alpha: 0.72)),
-              shape: CircleBorder(
-                side: BorderSide(
-                  color: viewCfg.isCompactList
-                      ? tokens.accentColor.withValues(alpha: 0.45)
-                      : scheme.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.55),
-                ),
-              ),
+                  : scheme.surfaceContainerHigh.withValues(alpha: isDark ? 0.78 : 0.85),
+              shape: const CircleBorder(),
               child: InkWell(
                 customBorder: const CircleBorder(),
                 onTap: () {
@@ -412,14 +403,8 @@ class SemestreDetailViewState extends ConsumerState<SemestreDetailView> {
             child: Material(
               color: isGrid
                   ? tokens.accentContainer
-                  : (isDark ? scheme.surfaceContainerLow : scheme.surfaceContainerHigh.withValues(alpha: 0.72)),
-              shape: CircleBorder(
-                side: BorderSide(
-                  color: isGrid
-                      ? tokens.accentColor.withValues(alpha: 0.45)
-                      : scheme.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.55),
-                ),
-              ),
+                  : scheme.surfaceContainerHigh.withValues(alpha: isDark ? 0.78 : 0.85),
+              shape: const CircleBorder(),
               child: InkWell(
                 customBorder: const CircleBorder(),
                 onTap: () {

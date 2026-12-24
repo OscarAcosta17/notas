@@ -63,6 +63,9 @@ class Win32Window {
                           COLORREF border_color,
                           int backdrop_type);
 
+  // Updates the live window & taskbar icons from an .ico file path.
+  bool SetWindowIconFromFile(const std::wstring& ico_path);
+
  protected:
   // Processes and route salient window messages for mouse handling,
   // size change and DPI. Delegates handling of these to member overloads that
@@ -105,6 +108,10 @@ class Win32Window {
 
   // window handle for hosted content.
   HWND child_content_ = nullptr;
+
+  // Custom icons loaded via SetWindowIconFromFile (freed on replace/destroy).
+  HICON custom_big_icon_ = nullptr;
+  HICON custom_small_icon_ = nullptr;
 };
 
 #endif  // RUNNER_WIN32_WINDOW_H_

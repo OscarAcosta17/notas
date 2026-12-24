@@ -2,11 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../services/notification_service.dart';
 import '../../services/sound_service.dart';
+import '../../theme/desktop_glass.dart';
 import '../../theme/expressive_widgets.dart';
 import '../../viewmodels/settings_provider.dart';
 
 class NotificationsSettingsView extends ConsumerStatefulWidget {
-  const NotificationsSettingsView({super.key});
+  final bool embeddedInDesktop;
+
+  const NotificationsSettingsView({
+    super.key,
+    this.embeddedInDesktop = false,
+  });
 
   @override
   ConsumerState<NotificationsSettingsView> createState() => _NotificationsSettingsViewState();
@@ -36,18 +42,17 @@ class _NotificationsSettingsViewState extends ConsumerState<NotificationsSetting
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final scheme = Theme.of(context).colorScheme;
-    final topInset = MediaQuery.paddingOf(context).top + kToolbarHeight;
-    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    final isDesktop =
+        widget.embeddedInDesktop || DesktopLayout.isDesktopShell(context);
+    final topInset = widget.embeddedInDesktop
+        ? 8.0
+        : MediaQuery.paddingOf(context).top + kToolbarHeight + 8;
+    final bottomInset =
+        widget.embeddedInDesktop ? 24.0 : MediaQuery.viewPaddingOf(context).bottom + 28;
 
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      backgroundColor: scheme.surface,
-      appBar: const FrostedAppBar(
-        title: Text('Notificaciones y Alertas'),
-      ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(0, topInset + 8, 0, 28 + bottomInset),
-        children: [
+    final listView = ListView(
+      padding: EdgeInsets.fromLTRB(0, topInset, 0, bottomInset),
+      children: [
           const ExpressiveSectionHeader(title: 'General'),
           ExpressiveGroupedSection(
             children: [
@@ -127,14 +132,15 @@ class _NotificationsSettingsViewState extends ConsumerState<NotificationsSetting
               ),
             ],
           ),
-          const ExpressiveSectionHeader(title: 'Sonidos (Requiere reiniciar)'),
-          if (_isLoading)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else
-            ExpressiveGroupedSection(
+          if (!isDesktop) ...[
+            const ExpressiveSectionHeader(title: 'Sonidos (Requiere reiniciar)'),
+            if (_isLoading)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else
+              ExpressiveGroupedSection(
               children: [
                 ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -218,28 +224,30 @@ class _NotificationsSettingsViewState extends ConsumerState<NotificationsSetting
                 ),
               ],
             ),
-          const ExpressiveSectionHeader(title: 'Permisos y Pruebas'),
+          ],
+          const ExpressiveSectionHeader(title: 'Pruebas'),
           ExpressiveGroupedSection(
             children: [
+              if (!isDesktop)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  leading: const TonalIconBadge(icon: Icons.verified_user_rounded),
+                  title: const Text('Permisos de Notificación', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('Otorgar permisos para recibir alertas'),
+                  onTap: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    final bool granted = await NotificationService.requestPermissions();
+                    if (mounted) {
+                      messenger.showSnackBar(
+                        SnackBar(content: Text(granted ? 'Permisos otorgados' : 'Permisos denegados')),
+                      );
+                    }
+                  },
+                ),
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                leading: const TonalIconBadge(icon: Icons.verified_user_rounded),
-                title: const Text('Permisos de Notificación', style: TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: const Text('Otorgar permisos para recibir alertas'),
-                onTap: () async {
-                  final messenger = ScaffoldMessenger.of(context);
-                  final bool granted = await NotificationService.requestPermissions();
-                  if (mounted) {
-                    messenger.showSnackBar(
-                      SnackBar(content: Text(granted ? 'Permisos otorgados' : 'Permisos denegados')),
-                    );
-                  }
-                },
-              ),
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                leading: const TonalIconBadge(icon: Icons.bug_report_rounded),
-                title: const Text('Probar Notificaciones', style: TextStyle(fontWeight: FontWeight.w600)),
+                leading: const TonalIconBadge(icon: Icons.notifications_rounded),
+                title: const Text('Probar Notificación', style: TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: const Text('Lanzar una notificación de prueba ahora'),
                 onTap: () {
                   NotificationService.showInstantNotification(
@@ -251,7 +259,17 @@ class _NotificationsSettingsViewState extends ConsumerState<NotificationsSetting
             ],
           ),
         ],
-      ),
+      );
+
+    if (widget.embeddedInDesktop) {
+      return listView;
+    }
+
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      backgroundColor: scheme.surface,
+      appBar: const FrostedAppBar(title: Text('Notificaciones y Alertas')),
+      body: listView,
     );
   }
 }

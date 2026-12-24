@@ -7,7 +7,7 @@ import '../settings/appearance_settings_view.dart';
 import '../settings/data_settings_view.dart';
 import '../settings/notifications_settings_view.dart';
 
-/// Split-pane desktop settings panel inspired by modern glass desktop apps.
+/// Split-pane desktop settings panel with PC-native options and no duplicate AppBars.
 class DesktopSettingsView extends StatefulWidget {
   final int initialSection;
   const DesktopSettingsView({super.key, this.initialSection = 0});
@@ -20,47 +20,57 @@ class _DesktopSettingsViewState extends State<DesktopSettingsView> {
   late int _section = widget.initialSection;
 
   static const _sections = [
-    (icon: Icons.palette_rounded, label: 'Apariencia', subtitle: 'Tema, color y estilo'),
-    (icon: Icons.notifications_rounded, label: 'Notificaciones', subtitle: 'Alertas y sonidos'),
-    (icon: Icons.storage_rounded, label: 'Datos y Respaldo', subtitle: 'Cloud, Drive y SQLite'),
-    (icon: Icons.info_rounded, label: 'Acerca de Notas', subtitle: 'Versión y actualizaciones'),
-    (icon: Icons.bug_report_rounded, label: 'Reportar Fallo', subtitle: 'Diagnóstico y tickets'),
+    (
+      icon: Icons.palette_rounded,
+      label: 'Apariencia',
+      subtitle: 'Tema, color e ícono de PC'
+    ),
+    (
+      icon: Icons.notifications_rounded,
+      label: 'Notificaciones',
+      subtitle: 'Alertas y recordatorios'
+    ),
+    (
+      icon: Icons.add_to_drive_rounded,
+      label: 'Datos y Drive',
+      subtitle: 'Nube unificada y copias'
+    ),
+    (
+      icon: Icons.info_rounded,
+      label: 'Acerca de Notas',
+      subtitle: 'Versión y actualizaciones'
+    ),
+    (
+      icon: Icons.bug_report_rounded,
+      label: 'Reportar Fallo',
+      subtitle: 'Diagnóstico y tickets'
+    ),
   ];
 
   @override
   Widget build(BuildContext context) {
     final glass = DesktopGlassPalette.of(context);
+    final active = _sections[_section.clamp(0, _sections.length - 1)];
 
     Widget detailPane;
     switch (_section) {
       case 0:
-        detailPane = const AppearanceSettingsView();
+        detailPane = const AppearanceSettingsView(embeddedInDesktop: true);
         break;
       case 1:
-        detailPane = const NotificationsSettingsView();
+        detailPane = const NotificationsSettingsView(embeddedInDesktop: true);
         break;
       case 2:
-        detailPane = const DataSettingsView();
+        detailPane = const DataSettingsView(embeddedInDesktop: true);
         break;
       case 3:
-        detailPane = const AppInfoView();
+        detailPane = const AppInfoView(embeddedInDesktop: true);
         break;
       case 4:
       default:
-        detailPane = Scaffold(
-          backgroundColor: Colors.transparent,
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 680),
-                child: const GlassPanel(
-                  padding: EdgeInsets.all(16),
-                  child: BugReportSheet(),
-                ),
-              ),
-            ),
-          ),
+        detailPane = const SingleChildScrollView(
+          padding: EdgeInsets.all(20),
+          child: BugReportSheet(),
         );
         break;
     }
@@ -106,19 +116,36 @@ class _DesktopSettingsViewState extends State<DesktopSettingsView> {
           const SizedBox(width: 16),
           Expanded(
             child: GlassPanel(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(15),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 880),
-                    child: Theme(
-                      data: Theme.of(context).copyWith(
-                        scaffoldBackgroundColor: Colors.transparent,
-                      ),
-                      child: detailPane,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 16, 22, 14),
+                    child: Row(
+                      children: [
+                        Icon(active.icon, size: 22, color: glass.accent),
+                        const SizedBox(width: 10),
+                        Text(
+                          active.label,
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: glass.textPrimary,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
+                  Divider(height: 1, color: glass.glassBorder),
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 880),
+                        child: detailPane,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

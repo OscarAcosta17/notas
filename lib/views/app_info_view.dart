@@ -8,7 +8,12 @@ import '../viewmodels/settings_provider.dart';
 import 'bug_report_sheet.dart';
 
 class AppInfoView extends StatefulWidget {
-  const AppInfoView({super.key});
+  final bool embeddedInDesktop;
+
+  const AppInfoView({
+    super.key,
+    this.embeddedInDesktop = false,
+  });
 
   @override
   State<AppInfoView> createState() => _AppInfoViewState();
@@ -36,14 +41,14 @@ class _AppInfoViewState extends State<AppInfoView> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Novedades (v1.4.0)'),
+        title: const Text('Novedades (v1.4.1)'),
         content: const SingleChildScrollView(
           child: Text(
-            '• 🖥️ Nuevo Diseño de Escritorio Glass (Windows): Barra superior delgada con historial y buscador (Ctrl+K), panel lateral con acceso directo a tus ramos, cabecera atmosférica, vista semanal completa en Horario (Lunes a Viernes × bloques USM), Agenda y Configuración en 2 paneles, barra de estado inferior y atajos de teclado (Ctrl+1..5, Ctrl+N, Esc).\n'
-            '• 🪟 Integración Nativa Windows 11: Ventana centrada con tamaño mínimo inteligente, esquinas redondeadas y barra de título sincronizada con el tema claro/oscuro.\n'
-            '• 📱 Experiencia Android Más Limpia: Buscador integrado en píldora, botones rápidos de vista compacta y cuadrícula, contador de ramos y mayor coherencia visual con Aula USM.\n'
-            '• 🔄 Actualizador de Windows Rehecho: Detección automática entre versión instalable (.exe) y portable (.zip), manejo correcto de carpetas con espacios o tildes, reintentos ante archivos en uso, registro de diagnóstico y recuperación asistida si algo falla.\n'
-            '• ⚡ Arranque y Fluidez Mejorados: Inicialización diferida en el arranque, menor consumo al cambiar entre secciones y aislamiento de repintados.',
+            '• 🎨 Android 17 más coherente: Botones en cápsula, chips y controles más limpios sin dobles marcos ni bordes pesados.\n'
+            '• 🖥️ Configuraciones reales de PC: Windows oculta opciones exclusivas de Android, elimina encabezados repetidos y muestra solo lo esencial.\n'
+            '• ✨ Nuevo ícono de PC nítido y editable en vivo: Ícono de alta resolución con esquinas redondeadas y cambio instantáneo desde Apariencia (6 diseños).\n'
+            '• ☁️ Google Drive unificado (3 botones): Conecta tu cuenta con Google Cloud o token rápido, sincroniza Ramos, copias de seguridad fechadas y archivos de Aula USM en una sola carpeta NotasApp/.\n'
+            '• 🔄 Actualizaciones mejoradas en Android y Windows: Instalador nativo más confiable en Android y corrección del título de ventana en Windows.',
           ),
         ),
         actions: [
@@ -81,18 +86,15 @@ class _AppInfoViewState extends State<AppInfoView> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final topInset = MediaQuery.paddingOf(context).top + kToolbarHeight;
-    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    final topInset = widget.embeddedInDesktop
+        ? 12.0
+        : MediaQuery.paddingOf(context).top + kToolbarHeight + 12;
+    final bottomInset =
+        widget.embeddedInDesktop ? 24.0 : MediaQuery.viewPaddingOf(context).bottom + 28;
 
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      backgroundColor: scheme.surface,
-      appBar: const FrostedAppBar(
-        title: Text('Acerca de Notas'),
-      ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(0, topInset + 12, 0, 28 + bottomInset),
-        children: [
+    final listView = ListView(
+      padding: EdgeInsets.fromLTRB(0, topInset, 0, bottomInset),
+      children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Container(
@@ -202,7 +204,17 @@ class _AppInfoViewState extends State<AppInfoView> {
             ],
           ),
         ],
-      ),
+      );
+
+    if (widget.embeddedInDesktop) {
+      return listView;
+    }
+
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      backgroundColor: scheme.surface,
+      appBar: const FrostedAppBar(title: Text('Acerca de Notas')),
+      body: listView,
     );
   }
 }

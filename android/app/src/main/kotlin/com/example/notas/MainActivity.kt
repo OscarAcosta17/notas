@@ -49,6 +49,7 @@ class MainActivity: FlutterActivity() {
     private val AULA_STORAGE_CHANNEL = "cl.usm.aulascrapt/storage"
     private val TIMEZONE_CHANNEL = "com.example.notas/timezone"
     private val SECURE_STORAGE_CHANNEL = "com.example.notas/secure_storage"
+    private val UPDATER_CHANNEL = "com.example.notas/updater"
 
     private val pickDirRequestCode = 9412
     private val notifPermRequestCode = 9413
@@ -127,6 +128,16 @@ class MainActivity: FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, TIMEZONE_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "getLocalTimezone" -> result.success(TimeZone.getDefault().id)
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATER_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "installApk" -> {
+                    val apkPath = call.argument<String>("path")
+                    result.success(launchApkInstaller(apkPath))
+                }
                 else -> result.notImplemented()
             }
         }
@@ -368,6 +379,33 @@ class MainActivity: FlutterActivity() {
     override fun onDestroy() {
         ioExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    private fun launchApkInstaller(apkPath: String?): Boolean {
+        if (apkPath.isNullOrBlank()) return false
+        return try {
+            val file = File(apkPath).canonicalFile
+            if (!file.exists() || !file.isFile || !file.name.lowercase().endsWith(".apk")) {
+                return false
+            }
+            val internalCache = File(cacheDir, "NotasApp_cache").canonicalPath
+            val externalCache = externalCacheDir?.let { File(it, "NotasApp_cache").canonicalPath }
+            val inInternal = file.path.startsWith("$internalCache${File.separator}")
+            val inExternal = externalCache != null && file.path.startsWith("$externalCache${File.separator}")
+            if (!inInternal && !inExternal) {
+                return false
+            }
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun openLocalFile(filePath: String?, result: MethodChannel.Result) {

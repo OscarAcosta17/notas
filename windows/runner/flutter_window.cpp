@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -70,6 +71,39 @@ bool FlutterWindow::OnCreate() {
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) {
+        if (call.method_name() == "setWindowIcon") {
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          if (!args) {
+            result->Error("INVALID_ARGS", "Expected map arguments");
+            return;
+          }
+          const auto path_it = args->find(flutter::EncodableValue("path"));
+          if (path_it == args->end()) {
+            result->Error("INVALID_ARGS", "Missing path");
+            return;
+          }
+          const auto* utf8_path = std::get_if<std::string>(&path_it->second);
+          if (!utf8_path || utf8_path->empty()) {
+            result->Error("INVALID_ARGS", "Invalid path");
+            return;
+          }
+          const int needed = MultiByteToWideChar(
+              CP_UTF8, 0, utf8_path->c_str(),
+              static_cast<int>(utf8_path->size()), nullptr, 0);
+          if (needed <= 0) {
+            result->Success(flutter::EncodableValue(false));
+            return;
+          }
+          std::wstring wide_path(needed, L'\0');
+          MultiByteToWideChar(CP_UTF8, 0, utf8_path->c_str(),
+                              static_cast<int>(utf8_path->size()),
+                              &wide_path[0], needed);
+          const bool ok = SetWindowIconFromFile(wide_path);
+          result->Success(flutter::EncodableValue(ok));
+          return;
+        }
+
         if (call.method_name() != "setWindowTheme") {
           result->NotImplemented();
           return;

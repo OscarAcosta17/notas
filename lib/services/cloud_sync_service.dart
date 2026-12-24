@@ -1,13 +1,46 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'aula_settings_service.dart' as aula_settings;
 import 'database_helper.dart';
 import 'secure_credential_store.dart';
+
+class DriveBackupEntry {
+  final String id;
+  final String name;
+  final DateTime? modifiedTime;
+  final int sizeBytes;
+
+  const DriveBackupEntry({
+    required this.id,
+    required this.name,
+    this.modifiedTime,
+    this.sizeBytes = 0,
+  });
+}
+
+class UnifiedSyncResult {
+  final bool bundleUploaded;
+  final bool backupCreated;
+  final int aulaFilesUploaded;
+  final int aulaFilesSkipped;
+  final String summary;
+
+  const UnifiedSyncResult({
+    this.bundleUploaded = false,
+    this.backupCreated = false,
+    this.aulaFilesUploaded = 0,
+    this.aulaFilesSkipped = 0,
+    this.summary = '',
+  });
+}
 
 enum DriveSyncState {
   unconfigured,
@@ -50,6 +83,8 @@ class CloudSyncConfig {
   final String? googleDriveClientId;
   final String? googleDriveClientSecret;
   final String? googleDriveTokenUrl;
+  final String? googleDriveUserEmail;
+  final bool syncAulaFiles;
   final bool autoSyncEnabled;
   final String? lastSyncIso;
 
@@ -63,6 +98,8 @@ class CloudSyncConfig {
     this.googleDriveClientId,
     this.googleDriveClientSecret,
     this.googleDriveTokenUrl,
+    this.googleDriveUserEmail,
+    this.syncAulaFiles = true,
     this.autoSyncEnabled = false,
     this.lastSyncIso,
   });
@@ -86,16 +123,30 @@ class CloudSyncService {
   static const String ogdDefaultTokenServerUrl =
       'https://ogd-server.richardxiong.com/api/access';
   static const String driveVaultName = 'NotasApp';
+  static const String backupsFolderName = 'Respaldos';
+  static const String aulaFolderName = 'Aula USM';
+  static const int maxAulaDriveFileBytes = 25 * 1024 * 1024;
+  static const int maxRetainedBackups = 10;
+
+  /// Optional compile-time Google Cloud Console OAuth Desktop credentials.
+  static const String defaultGoogleOAuthClientId =
+      String.fromEnvironment('GOOGLE_OAUTH_CLIENT_ID');
+  static const String defaultGoogleOAuthClientSecret =
+      String.fromEnvironment('GOOGLE_OAUTH_CLIENT_SECRET');
 
   static const _folderPathKey = 'sync_folder_path';
   static const _githubTokenKey = 'sync_github_token';
   static const _gistIdKey = 'sync_gist_id';
   static const _gdriveRefreshTokenKey = 'sync_gdrive_refresh_token';
   static const _gdriveFolderIdKey = 'sync_gdrive_folder_id';
+  static const _gdriveBackupsFolderIdKey = 'sync_gdrive_backups_folder_id';
+  static const _gdriveAulaFolderIdKey = 'sync_gdrive_aula_folder_id';
   static const _gdriveFileIdKey = 'sync_gdrive_file_id';
   static const _gdriveClientIdKey = 'sync_gdrive_client_id';
   static const _gdriveClientSecretKey = 'sync_gdrive_client_secret';
   static const _gdriveTokenUrlKey = 'sync_gdrive_token_url';
+  static const _gdriveUserEmailKey = 'sync_gdrive_user_email';
+  static const _syncAulaFilesKey = 'sync_gdrive_include_aula';
   static const _gdriveTokenExpiredKey = 'sync_gdrive_token_expired';
   static const _gdriveLastErrorKey = 'sync_gdrive_last_error';
   static const _autoSyncKey = 'sync_auto_enabled';
@@ -243,9 +294,21 @@ class CloudSyncService {
       googleDriveClientId: prefs.getString(_gdriveClientIdKey),
       googleDriveClientSecret: clientSecret,
       googleDriveTokenUrl: prefs.getString(_gdriveTokenUrlKey),
+      googleDriveUserEmail: prefs.getString(_gdriveUserEmailKey),
+      syncAulaFiles: prefs.getBool(_syncAulaFilesKey) ?? true,
       autoSyncEnabled: prefs.getBool(_autoSyncKey) ?? false,
       lastSyncIso: prefs.getString(_lastSyncKey),
     );
+  }
+
+  static Future<bool> getSyncAulaFilesEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_syncAulaFilesKey) ?? true;
+  }
+
+  static Future<void> setSyncAulaFilesEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_syncAulaFilesKey, enabled);
   }
 
   static Future<void> setFolderPath(String? path) async {
@@ -270,7 +333,10 @@ class CloudSyncService {
     if (refreshToken == null || refreshToken.trim().isEmpty) {
       await SecureCredentialStore.delete(_gdriveRefreshTokenKey);
       await prefs.remove(_gdriveFolderIdKey);
+      await prefs.remove(_gdriveBackupsFolderIdKey);
+      await prefs.remove(_gdriveAulaFolderIdKey);
       await prefs.remove(_gdriveFileIdKey);
+      await prefs.remove(_gdriveUserEmailKey);
     } else {
       await SecureCredentialStore.write(_gdriveRefreshTokenKey, refreshToken.trim());
     }
@@ -1069,5 +1135,606 @@ class CloudSyncService {
       await refreshStatusNotifier();
       rethrow;
     }
+  }
+
+  // --- Method 4: Google Cloud Console OAuth 2.0 + PKCE (S256) & Unified Workspace ---
+
+  static String _base64UrlNoPad(List<int> bytes) =>
+      base64UrlEncode(bytes).replaceAll('=', '');
+
+  static String _generatePkceVerifier() {
+    final rng = Random.secure();
+    final bytes = List<int>.generate(48, (_) => rng.nextInt(256));
+    return _base64UrlNoPad(bytes);
+  }
+
+  /// Builds a standard Google OAuth 2.0 + PKCE authorization URL scoped to `drive.file`.
+  static String buildGoogleOAuthAuthorizeUrl({
+    required String clientId,
+    required String redirectUri,
+    required String codeChallenge,
+    required String state,
+  }) {
+    final uri = Uri.https('accounts.google.com', '/o/oauth2/v2/auth', {
+      'client_id': clientId.trim(),
+      'redirect_uri': redirectUri,
+      'response_type': 'code',
+      'scope': 'https://www.googleapis.com/auth/drive.file',
+      'access_type': 'offline',
+      'prompt': 'consent',
+      'code_challenge': codeChallenge,
+      'code_challenge_method': 'S256',
+      'state': state,
+    });
+    return uri.toString();
+  }
+
+  /// Runs a loopback OAuth 2.0 + PKCE flow via the user's system browser.
+  /// Returns the connected account email (if returned by Drive `about`).
+  static Future<String> startGoogleCloudOAuthLogin({
+    required String clientId,
+    String? clientSecret,
+  }) async {
+    final cleanClientId = clientId.trim();
+    if (cleanClientId.isEmpty) {
+      throw Exception('Ingresa tu Client ID de Google Cloud Console.');
+    }
+    final cleanSecret = clientSecret?.trim() ?? '';
+
+    final verifier = _generatePkceVerifier();
+    final challenge = _base64UrlNoPad(sha256.convert(utf8.encode(verifier)).bytes);
+    final state = _base64UrlNoPad(
+      List<int>.generate(16, (_) => Random.secure().nextInt(256)),
+    );
+
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final redirectUri = 'http://127.0.0.1:${server.port}/callback';
+    final authUrl = buildGoogleOAuthAuthorizeUrl(
+      clientId: cleanClientId,
+      redirectUri: redirectUri,
+      codeChallenge: challenge,
+      state: state,
+    );
+
+    try {
+      final launched = await launchUrl(
+        Uri.parse(authUrl),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched) {
+        throw Exception('No se pudo abrir el navegador para iniciar sesión en Google.');
+      }
+
+      String? authCode;
+      String? authError;
+
+      await for (final req in server.timeout(const Duration(minutes: 3))) {
+        if (req.uri.path != '/callback') {
+          req.response.statusCode = 404;
+          await req.response.close();
+          continue;
+        }
+        final params = req.uri.queryParameters;
+        final receivedState = params['state'];
+        if (receivedState != state) {
+          req.response.statusCode = 400;
+          req.response.headers.contentType = ContentType.html;
+          req.response.write('<h2>Estado inválido. Cierra esta pestaña e inténtalo de nuevo.</h2>');
+          await req.response.close();
+          authError = 'Validación de seguridad OAuth fallida (state).';
+          break;
+        }
+        if (params.containsKey('error')) {
+          authError = params['error_description'] ?? params['error'];
+          req.response.statusCode = 200;
+          req.response.headers.contentType = ContentType.html;
+          req.response.write(
+            '<!doctype html><meta charset="utf-8"><body style="font-family:system-ui;text-align:center;padding:48px;">'
+            '<h2>Autorización cancelada</h2><p>Puedes cerrar esta pestaña y volver a NotasApp.</p></body>',
+          );
+          await req.response.close();
+          break;
+        }
+        authCode = params['code'];
+        req.response.statusCode = 200;
+        req.response.headers.contentType = ContentType.html;
+        req.response.write(
+          '<!doctype html><meta charset="utf-8"><body style="font-family:system-ui;text-align:center;padding:48px;background:#0b111b;color:#f1f5fa;">'
+          '<h2>¡Google Drive conectado con NotasApp!</h2>'
+          '<p>Ya puedes cerrar esta ventana y volver a la aplicación.</p></body>',
+        );
+        await req.response.close();
+        break;
+      }
+
+      if (authError != null) {
+        throw Exception(authError);
+      }
+      if (authCode == null || authCode.isEmpty) {
+        throw Exception('No se recibió el código de autorización de Google.');
+      }
+
+      final client = http.Client();
+      try {
+        final body = <String, String>{
+          'client_id': cleanClientId,
+          'code': authCode,
+          'code_verifier': verifier,
+          'grant_type': 'authorization_code',
+          'redirect_uri': redirectUri,
+        };
+        if (cleanSecret.isNotEmpty) {
+          body['client_secret'] = cleanSecret;
+        }
+
+        final tokenRes = await client
+            .post(
+              Uri.parse('https://oauth2.googleapis.com/token'),
+              headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+              body: body,
+            )
+            .timeout(const Duration(seconds: 20));
+
+        if (tokenRes.statusCode < 200 || tokenRes.statusCode >= 300) {
+          throw Exception(
+            'Google rechazó el intercambio OAuth (HTTP ${tokenRes.statusCode}). Verifica el Client ID de tipo "App de escritorio".',
+          );
+        }
+
+        final tokenData =
+            jsonDecode(utf8.decode(tokenRes.bodyBytes)) as Map<String, dynamic>;
+        final refreshToken = tokenData['refresh_token']?.toString() ?? '';
+        final accessToken = tokenData['access_token']?.toString() ?? '';
+        if (refreshToken.isEmpty || accessToken.isEmpty) {
+          throw Exception(
+            'Google no entregó un token persistente. Revoca permisos previos e intenta nuevamente.',
+          );
+        }
+
+        await setGoogleDriveCredentials(
+          refreshToken: refreshToken,
+          clientId: cleanClientId,
+          clientSecret: cleanSecret,
+          tokenUrl: '',
+        );
+
+        final expiresIn = (tokenData['expires_in'] as num?)?.toInt() ?? 3600;
+        _cachedDriveAccessToken = accessToken;
+        _cachedDriveTokenExpiresAtMs =
+            DateTime.now().millisecondsSinceEpoch + (expiresIn * 1000);
+
+        String email = '';
+        try {
+          final aboutRes = await client
+              .get(
+                Uri.parse(
+                  'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)',
+                ),
+                headers: {'Authorization': 'Bearer $accessToken'},
+              )
+              .timeout(const Duration(seconds: 12));
+          if (aboutRes.statusCode >= 200 && aboutRes.statusCode < 300) {
+            final aboutJson =
+                jsonDecode(utf8.decode(aboutRes.bodyBytes)) as Map<String, dynamic>;
+            final user = aboutJson['user'] as Map<String, dynamic>?;
+            email = user?['emailAddress']?.toString() ?? '';
+          }
+        } catch (_) {}
+
+        final prefs = await SharedPreferences.getInstance();
+        if (email.isNotEmpty) {
+          await prefs.setString(_gdriveUserEmailKey, email);
+        }
+
+        await ensureDriveWorkspaceFolders(accessToken);
+        await _clearDriveError();
+        await refreshStatusNotifier();
+        return email;
+      } finally {
+        client.close();
+      }
+    } finally {
+      await server.close(force: true);
+    }
+  }
+
+  static Future<String> _getOrCreateSubfolderId(
+    String accessToken, {
+    required String parentId,
+    required String name,
+    String? prefCacheKey,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefCacheKey != null) {
+      final cached = prefs.getString(prefCacheKey);
+      if (cached != null && cached.trim().isNotEmpty) {
+        return cached.trim();
+      }
+    }
+
+    final escapedName = _escapeDriveQuery(name);
+    final escapedParent = _escapeDriveQuery(parentId);
+    final client = http.Client();
+    try {
+      final searchUri = Uri.https('www.googleapis.com', '/drive/v3/files', {
+        'q': "name='$escapedName' and '$escapedParent' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false",
+        'fields': 'files(id,name)',
+        'pageSize': '5',
+      });
+      final res = await client
+          .get(searchUri, headers: {'Authorization': 'Bearer $accessToken'})
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final decoded =
+            jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        final files = (decoded['files'] as List?) ?? const [];
+        if (files.isNotEmpty) {
+          final id = (files.first as Map)['id']?.toString() ?? '';
+          if (id.isNotEmpty) {
+            if (prefCacheKey != null) await prefs.setString(prefCacheKey, id);
+            return id;
+          }
+        }
+      }
+
+      final createRes = await client
+          .post(
+            Uri.parse('https://www.googleapis.com/drive/v3/files'),
+            headers: {
+              'Authorization': 'Bearer $accessToken',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({
+              'name': name,
+              'mimeType': 'application/vnd.google-apps.folder',
+              'parents': [parentId],
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      if (createRes.statusCode < 200 || createRes.statusCode >= 300) {
+        throw Exception(
+          'No se pudo crear la carpeta "$name" en Google Drive (HTTP ${createRes.statusCode}).',
+        );
+      }
+      final created =
+          jsonDecode(utf8.decode(createRes.bodyBytes)) as Map<String, dynamic>;
+      final newId = created['id']?.toString() ?? '';
+      if (newId.isEmpty) {
+        throw Exception('Google Drive no devolvió ID para la carpeta "$name".');
+      }
+      if (prefCacheKey != null) await prefs.setString(prefCacheKey, newId);
+      return newId;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Ensures `NotasApp/`, `NotasApp/Respaldos/`, and `NotasApp/Aula USM/` exist.
+  static Future<({String rootId, String backupsId, String aulaId})>
+      ensureDriveWorkspaceFolders(String accessToken) async {
+    final rootId = await getOrCreateDriveVaultFolderId(accessToken);
+    final backupsId = await _getOrCreateSubfolderId(
+      accessToken,
+      parentId: rootId,
+      name: backupsFolderName,
+      prefCacheKey: _gdriveBackupsFolderIdKey,
+    );
+    final aulaId = await _getOrCreateSubfolderId(
+      accessToken,
+      parentId: rootId,
+      name: aulaFolderName,
+      prefCacheKey: _gdriveAulaFolderIdKey,
+    );
+    return (rootId: rootId, backupsId: backupsId, aulaId: aulaId);
+  }
+
+  static Future<void> _uploadJsonFileToFolder(
+    String accessToken, {
+    required String folderId,
+    required String fileName,
+    required String jsonContent,
+  }) async {
+    final client = http.Client();
+    try {
+      final boundary = 'notas_bkp_${DateTime.now().millisecondsSinceEpoch}';
+      final metadata = <String, dynamic>{
+        'name': fileName,
+        'mimeType': 'application/json',
+        'parents': [folderId],
+        'properties': {'vault': driveVaultName, 'kind': 'backup'},
+      };
+      final payload = StringBuffer()
+        ..write('--$boundary\r\n')
+        ..write('Content-Type: application/json; charset=UTF-8\r\n\r\n')
+        ..write(jsonEncode(metadata))
+        ..write('\r\n--$boundary\r\n')
+        ..write('Content-Type: application/json; charset=UTF-8\r\n\r\n')
+        ..write(jsonContent)
+        ..write('\r\n--$boundary--');
+
+      await client
+          .post(
+            Uri.parse(
+              'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
+            ),
+            headers: {
+              'Authorization': 'Bearer $accessToken',
+              'Content-Type': 'multipart/related; boundary=$boundary',
+            },
+            body: utf8.encode(payload.toString()),
+          )
+          .timeout(const Duration(seconds: 25));
+    } finally {
+      client.close();
+    }
+  }
+
+  static Future<void> _pruneOldBackups(
+    String accessToken,
+    String backupsFolderId,
+  ) async {
+    final entries = await _listBackupsInFolder(accessToken, backupsFolderId);
+    if (entries.length <= maxRetainedBackups) return;
+    final client = http.Client();
+    try {
+      for (final old in entries.skip(maxRetainedBackups)) {
+        await client
+            .delete(
+              Uri.parse('https://www.googleapis.com/drive/v3/files/${old.id}'),
+              headers: {'Authorization': 'Bearer $accessToken'},
+            )
+            .timeout(const Duration(seconds: 12));
+      }
+    } catch (_) {
+    } finally {
+      client.close();
+    }
+  }
+
+  static Future<List<DriveBackupEntry>> _listBackupsInFolder(
+    String accessToken,
+    String backupsFolderId,
+  ) async {
+    final escapedParent = _escapeDriveQuery(backupsFolderId);
+    final client = http.Client();
+    try {
+      final uri = Uri.https('www.googleapis.com', '/drive/v3/files', {
+        'q': "'$escapedParent' in parents and trashed=false and mimeType!='application/vnd.google-apps.folder'",
+        'orderBy': 'modifiedTime desc',
+        'fields': 'files(id,name,modifiedTime,size)',
+        'pageSize': '30',
+      });
+      final res = await client
+          .get(uri, headers: {'Authorization': 'Bearer $accessToken'})
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode < 200 || res.statusCode >= 300) return const [];
+      final decoded =
+          jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final rawFiles = (decoded['files'] as List?) ?? const [];
+      return rawFiles.whereType<Map<String, dynamic>>().map((f) {
+        final sizeRaw = f['size'];
+        final size = sizeRaw is int
+            ? sizeRaw
+            : (int.tryParse(sizeRaw?.toString() ?? '') ?? 0);
+        return DriveBackupEntry(
+          id: (f['id'] ?? '').toString(),
+          name: (f['name'] ?? '').toString(),
+          modifiedTime: DateTime.tryParse((f['modifiedTime'] ?? '').toString()),
+          sizeBytes: size,
+        );
+      }).toList();
+    } finally {
+      client.close();
+    }
+  }
+
+  static Future<List<DriveBackupEntry>> listDriveBackups() async {
+    final accessToken = await refreshGoogleDriveAccessToken();
+    final folders = await ensureDriveWorkspaceFolders(accessToken);
+    return _listBackupsInFolder(accessToken, folders.backupsId);
+  }
+
+  static Future<void> restoreDriveBackup(String fileId) async {
+    final accessToken = await refreshGoogleDriveAccessToken();
+    final client = http.Client();
+    try {
+      final res = await client
+          .get(
+            Uri.parse(
+              'https://www.googleapis.com/drive/v3/files/$fileId?alt=media',
+            ),
+            headers: {'Authorization': 'Bearer $accessToken'},
+          )
+          .timeout(const Duration(seconds: 25));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw Exception('No se pudo restaurar la copia (HTTP ${res.statusCode}).');
+      }
+      final decoded =
+          jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      await applySyncBundle(decoded);
+      await _clearDriveError();
+      await refreshStatusNotifier();
+    } finally {
+      client.close();
+    }
+  }
+
+  static Future<({int uploaded, int skipped})> _uploadAulaFolderRecursive(
+    String accessToken, {
+    required String localRootPath,
+    required String driveAulaRootId,
+  }) async {
+    final localRoot = Directory(localRootPath);
+    if (!await localRoot.exists()) return (uploaded: 0, skipped: 0);
+
+    final folderCache = <String, String>{'': driveAulaRootId};
+    Future<String> ensureRelFolder(String relDir) async {
+      final normalized = relDir.replaceAll('\\', '/').trim();
+      if (normalized.isEmpty || normalized == '.') return driveAulaRootId;
+      if (folderCache.containsKey(normalized)) return folderCache[normalized]!;
+      final parts = normalized.split('/').where((s) => s.isNotEmpty).toList();
+      var currentParent = driveAulaRootId;
+      var currentRel = '';
+      for (final part in parts) {
+        currentRel = currentRel.isEmpty ? part : '$currentRel/$part';
+        if (folderCache.containsKey(currentRel)) {
+          currentParent = folderCache[currentRel]!;
+        } else {
+          currentParent = await _getOrCreateSubfolderId(
+            accessToken,
+            parentId: currentParent,
+            name: part,
+          );
+          folderCache[currentRel] = currentParent;
+        }
+      }
+      return currentParent;
+    }
+
+    var uploaded = 0;
+    var skipped = 0;
+    final client = http.Client();
+    try {
+      await for (final entity
+          in localRoot.list(recursive: true, followLinks: false)) {
+        if (entity is! File) continue;
+        final base = p.basename(entity.path);
+        if (base.startsWith('.') || base.endsWith('.part')) {
+          skipped++;
+          continue;
+        }
+        final len = await entity.length();
+        if (len <= 0 || len > maxAulaDriveFileBytes) {
+          skipped++;
+          continue;
+        }
+
+        final relDir = p.relative(entity.parent.path, from: localRoot.path);
+        final parentId = await ensureRelFolder(relDir);
+        final escapedName = _escapeDriveQuery(base);
+        final escapedParent = _escapeDriveQuery(parentId);
+        final existingUri = Uri.https('www.googleapis.com', '/drive/v3/files', {
+          'q': "name='$escapedName' and '$escapedParent' in parents and trashed=false",
+          'fields': 'files(id,size)',
+          'pageSize': '3',
+        });
+        final existingRes = await client
+            .get(existingUri, headers: {'Authorization': 'Bearer $accessToken'})
+            .timeout(const Duration(seconds: 15));
+        if (existingRes.statusCode >= 200 && existingRes.statusCode < 300) {
+          final existingJson = jsonDecode(utf8.decode(existingRes.bodyBytes))
+              as Map<String, dynamic>;
+          final existingFiles = (existingJson['files'] as List?) ?? const [];
+          if (existingFiles.isNotEmpty) {
+            final existingSize =
+                int.tryParse((existingFiles.first as Map)['size']?.toString() ?? '');
+            if (existingSize == len) {
+              skipped++;
+              continue;
+            }
+          }
+        }
+
+        final boundary = 'notas_aula_${DateTime.now().microsecondsSinceEpoch}';
+        final metadata = jsonEncode({
+          'name': base,
+          'parents': [parentId],
+        });
+        final fileBytes = await entity.readAsBytes();
+        final header = utf8.encode(
+          '--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$metadata\r\n'
+          '--$boundary\r\nContent-Type: application/octet-stream\r\n\r\n',
+        );
+        final footer = utf8.encode('\r\n--$boundary--');
+        final body = <int>[...header, ...fileBytes, ...footer];
+
+        final uploadRes = await client
+            .post(
+              Uri.parse(
+                'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
+              ),
+              headers: {
+                'Authorization': 'Bearer $accessToken',
+                'Content-Type': 'multipart/related; boundary=$boundary',
+              },
+              body: body,
+            )
+            .timeout(const Duration(seconds: 40));
+        if (uploadRes.statusCode >= 200 && uploadRes.statusCode < 300) {
+          uploaded++;
+        } else {
+          skipped++;
+        }
+      }
+    } finally {
+      client.close();
+    }
+    return (uploaded: uploaded, skipped: skipped);
+  }
+
+  /// Unified 1-button sync: pushes Ramos/grades/schedule/settings bundle,
+  /// creates a timestamped snapshot in `NotasApp/Respaldos/`, and optionally
+  /// mirrors local Aula USM downloads into `NotasApp/Aula USM/`.
+  static Future<UnifiedSyncResult> syncAllWithGoogleDrive({
+    bool? includeAulaFiles,
+    bool createBackup = true,
+  }) async {
+    await uploadToGoogleDrive();
+    final accessToken = await refreshGoogleDriveAccessToken();
+    final folders = await ensureDriveWorkspaceFolders(accessToken);
+
+    var backupCreated = false;
+    if (createBackup) {
+      final now = DateTime.now();
+      String two(int n) => n.toString().padLeft(2, '0');
+      final stamp =
+          '${now.year}-${two(now.month)}-${two(now.day)}_${two(now.hour)}${two(now.minute)}';
+      final bundle = await buildSyncBundle();
+      await _uploadJsonFileToFolder(
+        accessToken,
+        folderId: folders.backupsId,
+        fileName: 'backup_$stamp.json',
+        jsonContent: const JsonEncoder.withIndent('  ').convert(bundle),
+      );
+      await _pruneOldBackups(accessToken, folders.backupsId);
+      backupCreated = true;
+    }
+
+    final shouldSyncAula =
+        includeAulaFiles ?? await getSyncAulaFilesEnabled();
+    var aulaUploaded = 0;
+    var aulaSkipped = 0;
+    if (shouldSyncAula) {
+      try {
+        final aulaRoot = await aula_settings.SettingsService.instance
+            .getDownloadRoot();
+        if (aulaRoot.trim().isNotEmpty) {
+          final res = await _uploadAulaFolderRecursive(
+            accessToken,
+            localRootPath: aulaRoot,
+            driveAulaRootId: folders.aulaId,
+          );
+          aulaUploaded = res.uploaded;
+          aulaSkipped = res.skipped;
+        }
+      } catch (_) {
+        // Never fail academic sync if optional Aula folder mirror hits a transient error.
+      }
+    }
+
+    final parts = <String>[
+      'Ramos y ajustes sincronizados',
+      if (backupCreated) 'copia guardada',
+      if (shouldSyncAula && aulaUploaded > 0)
+        '$aulaUploaded archivo(s) de Aula subido(s)',
+    ];
+    return UnifiedSyncResult(
+      bundleUploaded: true,
+      backupCreated: backupCreated,
+      aulaFilesUploaded: aulaUploaded,
+      aulaFilesSkipped: aulaSkipped,
+      summary: '${parts.join(' · ')}.',
+    );
   }
 }

@@ -5,6 +5,7 @@ import 'package:notas/models/aula_course.dart';
 import 'package:notas/services/aula_moodle_service.dart';
 import 'package:notas/services/aula_settings_service.dart';
 import 'package:notas/services/bug_report_service.dart';
+import 'package:notas/services/cloud_sync_service.dart';
 import 'package:notas/services/secure_credential_store.dart';
 import 'package:notas/services/updater_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -281,6 +282,26 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  *app-release.a
       expect(portableZipScript, contains('Expand-Archive'));
       expect(portableZipScript, contains('Reintento'));
       expect(portableZipScript, contains('Start-Process -FilePath \$currentExe'));
+    });
+
+    test('CloudSyncService.buildGoogleOAuthAuthorizeUrl builds PKCE S256 drive.file consent URL', () {
+      final url = CloudSyncService.buildGoogleOAuthAuthorizeUrl(
+        clientId: '12345.apps.googleusercontent.com',
+        redirectUri: 'http://127.0.0.1:54321/callback',
+        codeChallenge: 'abc123challenge',
+        state: 'state_xyz',
+      );
+      final uri = Uri.parse(url);
+      expect(uri.scheme, 'https');
+      expect(uri.host, 'accounts.google.com');
+      expect(uri.path, '/o/oauth2/v2/auth');
+      expect(uri.queryParameters['client_id'], '12345.apps.googleusercontent.com');
+      expect(uri.queryParameters['scope'], 'https://www.googleapis.com/auth/drive.file');
+      expect(uri.queryParameters['access_type'], 'offline');
+      expect(uri.queryParameters['prompt'], 'consent');
+      expect(uri.queryParameters['code_challenge'], 'abc123challenge');
+      expect(uri.queryParameters['code_challenge_method'], 'S256');
+      expect(uri.queryParameters['state'], 'state_xyz');
     });
   });
 }

@@ -8,6 +8,26 @@ Aplicación multiplataforma (**Android** y **Windows PC**), *local-first* y sin 
 
 Encuentra a continuación el historial de versiones de la aplicación y sus instaladores oficiales para **Android (.apk)** y **Windows PC (.exe instalador / .zip portable)**.
 
+### [v1.4.1] - Android 17 Más Limpio, Configuración PC Nativa con Ícono Editable y Google Drive Unificado
+**Fecha**: Diciembre 2026
+
+**📦 Enlace de Descarga:** [NotasApp-v1.4.1.apk](https://github.com/OscarAcosta17/notas/releases/download/v1.4.1/NotasApp-v1.4.1.apk) · [NotasApp-Setup-v1.4.1.exe](https://github.com/OscarAcosta17/notas/releases/download/v1.4.1/NotasApp-Setup-v1.4.1.exe) · [NotasApp-Windows-v1.4.1.zip](https://github.com/OscarAcosta17/notas/releases/download/v1.4.1/NotasApp-Windows-v1.4.1.zip)
+
+#### ✨ Novedades y Mejoras:
+* **🎨 Mayor Coherencia Visual en Android 17:**
+  * Botones, chips, selectores segmentados y campos de búsqueda refinados con bordes más sutiles, forma de cápsula limpia y eliminación de dobles marcos en la barra inferior y controles de **Ramos**.
+* **🖥️ Configuraciones Pensadas para PC:**
+  * En Windows se ocultan las opciones exclusivas de Android (Material You, barra inferior móvil, gestos de deslizamiento, háptica y sonidos móviles) y se eliminan encabezados duplicados en el panel derecho.
+  * **Apariencia** y **Datos y Almacenamiento** mucho más simples: lo esencial queda al frente y los ajustes avanzados pasan a un panel desplegable.
+* **✨ Nuevo Ícono de Windows Nítido y Editable en Vivo:**
+  * Reemplazado el ícono de escritorio por un diseño de alta resolución con esquinas redondeadas y soporte para cambiar entre los **6 íconos** directamente en la ventana y barra de tareas.
+* **☁️ Google Drive Unificado en 3 Botones:**
+  * Una sola sección para conectar tu cuenta (compatible con **Google Cloud Console** y acceso rápido por token), sincronizar tus **Ramos**, guardar **copias de seguridad fechadas** y respaldar tus archivos de **Aula USM** en la carpeta `NotasApp/`.
+* **🔄 Actualizaciones Más Confiables en Android y Windows:**
+  * Instalador nativo mejorado para Android y corrección del acento en la barra de título de Windows (`Gestión Universitaria`).
+
+---
+
 ### [v1.4.0] - Escritorio Windows Glass, Android Más Limpio y Actualizador Windows Reparado
 **Fecha**: Diciembre 2026
 
