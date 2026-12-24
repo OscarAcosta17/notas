@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 import 'package:dynamic_color/dynamic_color.dart';
@@ -7,23 +8,41 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'services/bug_report_service.dart';
 import 'services/cloud_sync_service.dart';
 import 'services/database_helper.dart';
+import 'services/desktop_window_service.dart';
 import 'services/notification_service.dart';
 import 'services/widget_service.dart';
 import 'theme/app_theme.dart';
+import 'theme/desktop_glass.dart';
 import 'viewmodels/settings_provider.dart';
 import 'views/home_view.dart';
 
-class _DesktopTouchScrollBehavior extends MaterialScrollBehavior {
-  const _DesktopTouchScrollBehavior();
+class _PlatformScrollBehavior extends MaterialScrollBehavior {
+  const _PlatformScrollBehavior();
 
   @override
-  Set<PointerDeviceKind> get dragDevices => const {
-        PointerDeviceKind.touch,
-        PointerDeviceKind.mouse,
-        PointerDeviceKind.trackpad,
-        PointerDeviceKind.stylus,
-        PointerDeviceKind.unknown,
-      };
+  Set<PointerDeviceKind> get dragDevices => DesktopLayout.isDesktopPlatform()
+      ? const {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.trackpad,
+          PointerDeviceKind.stylus,
+        }
+      : const {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.mouse,
+          PointerDeviceKind.trackpad,
+          PointerDeviceKind.stylus,
+          PointerDeviceKind.unknown,
+        };
+}
+
+Future<void> _initDeferredServices() async {
+  try {
+    await NotificationService.initialize();
+  } catch (_) {}
+  if (Platform.isAndroid) {
+    unawaited(WidgetService.updateAgendaWidget());
+    unawaited(WidgetService.updateHorarioWidget());
+  }
 }
 
 void main() async {
@@ -34,10 +53,8 @@ void main() async {
   if (Platform.isAndroid || Platform.isIOS) {
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
-  await NotificationService.initialize();
-  WidgetService.updateAgendaWidget();
-  WidgetService.updateHorarioWidget();
   runApp(const ProviderScope(child: NotasApp()));
+  unawaited(_initDeferredServices());
 }
 
 class NotasApp extends ConsumerWidget {
@@ -75,12 +92,29 @@ class NotasApp extends ConsumerWidget {
         return MaterialApp(
           title: 'NotasApp - Gestión Universitaria',
           debugShowCheckedModeBanner: false,
-          scrollBehavior: const _DesktopTouchScrollBehavior(),
+          scrollBehavior: const _PlatformScrollBehavior(),
           themeMode: themeCfg.isDarkMode ? ThemeMode.dark : ThemeMode.light,
           theme: themeFor(Brightness.light, lightDynamic),
           darkTheme: themeFor(Brightness.dark, darkDynamic),
           builder: (context, child) {
             final isDark = Theme.of(context).brightness == Brightness.dark;
+            if (Platform.isWindows) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                DesktopWindowService.syncTheme(
+                  isDark: isDark,
+                  captionColor: isDark
+                      ? const Color(0xFF0A0F18)
+                      : const Color(0xFFEBF0F7),
+                  textColor: isDark
+                      ? const Color(0xFFF2F5FA)
+                      : const Color(0xFF0F172A),
+                  borderColor: isDark
+                      ? const Color(0xFF1F2A3C)
+                      : const Color(0xFFCBD5E1),
+                  backdropType: 3,
+                );
+              });
+            }
             return AnnotatedRegion<SystemUiOverlayStyle>(
               value: SystemUiOverlayStyle(
                 statusBarColor: Colors.transparent,

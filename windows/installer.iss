@@ -1,9 +1,9 @@
 ; Inno Setup 6 script for NotasApp Windows Installer
 #ifndef AppTag
-  #define AppTag "v1.3.2"
+  #define AppTag "v1.4.0"
 #endif
 #ifndef AppVer
-  #define AppVer "1.3.2"
+  #define AppVer "1.4.0"
 #endif
 #ifndef BuildDir
   #define BuildDir "..\build\windows\x64\runner\Release"
@@ -21,7 +21,7 @@ DefaultDirName={autopf}\NotasApp
 DefaultGroupName=NotasApp
 AllowNoIcons=yes
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+PrivilegesRequiredOverridesAllowed=dialog commandline
 OutputDir=..
 OutputBaseFilename=NotasApp-Setup-{#AppTag}
 SetupIconFile=runner\resources\app_icon.ico
@@ -32,7 +32,7 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=force
-CloseApplicationsFilter=*.exe
+CloseApplicationsFilter=*.exe,*.dll
 RestartApplications=no
 
 [Languages]

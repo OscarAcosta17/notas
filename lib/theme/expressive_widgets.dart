@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_theme.dart';
+import 'desktop_glass.dart';
 
 /// Optional haptic helper respecting user appearance preferences.
 class AppHaptics {
@@ -77,14 +78,18 @@ class FrostedGlassSurface extends StatelessWidget {
           : inner,
     );
 
-    if (boxShadow == null || boxShadow!.isEmpty) return clipped;
+    if (boxShadow == null || boxShadow!.isEmpty) {
+      return RepaintBoundary(child: clipped);
+    }
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        boxShadow: boxShadow,
+    return RepaintBoundary(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: borderRadius,
+          boxShadow: boxShadow,
+        ),
+        child: clipped,
       ),
-      child: clipped,
     );
   }
 }
@@ -118,22 +123,25 @@ class FrostedAppBar extends StatelessWidget implements PreferredSizeWidget {
     final theme = Theme.of(context);
     final tokens = context.visualTokens;
     final base = tintColor ?? theme.colorScheme.surface;
+    final useBlur = tokens.blurSigma > 0 && !DesktopLayout.isDesktopPlatform();
 
-    return ClipRect(
-      child: tokens.blurSigma > 0
-          ? BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: tokens.blurSigma, sigmaY: tokens.blurSigma),
-              child: _buildBar(theme, base),
-            )
-          : _buildBar(theme, base),
+    return RepaintBoundary(
+      child: ClipRect(
+        child: useBlur
+            ? BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: tokens.blurSigma, sigmaY: tokens.blurSigma),
+                child: _buildBar(theme, base),
+              )
+            : _buildBar(theme, base, forceOpaque: DesktopLayout.isDesktopPlatform()),
+      ),
     );
   }
 
-  Widget _buildBar(ThemeData theme, Color base) {
+  Widget _buildBar(ThemeData theme, Color base, {bool forceOpaque = false}) {
     final tokens = theme.extension<NotasVisualTokens>();
-    final isSolid = tokens?.frostedGlassIntensity == 'solido';
+    final isSolid = forceOpaque || tokens?.frostedGlassIntensity == 'solido';
     final alpha = isSolid
-        ? 1.0
+        ? (forceOpaque ? 0.96 : 1.0)
         : (tintColor != null ? 0.92 : (tokens?.glassOpacity ?? 0.72));
     return DecoratedBox(
       decoration: BoxDecoration(

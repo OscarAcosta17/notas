@@ -55,6 +55,14 @@ class Win32Window {
   // Return a RECT representing the bounds of the current client area.
   RECT GetClientArea();
 
+  // Applies Windows 11 DWM visual attributes (dark mode, rounded corners,
+  // caption/text/border colors, and optional system backdrop).
+  void ApplyDesktopChrome(bool is_dark,
+                          COLORREF caption_color,
+                          COLORREF text_color,
+                          COLORREF border_color,
+                          int backdrop_type);
+
  protected:
   // Processes and route salient window messages for mouse handling,
   // size change and DPI. Delegates handling of these to member overloads that

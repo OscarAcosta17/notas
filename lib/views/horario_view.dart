@@ -7,6 +7,7 @@ import '../services/notification_service.dart';
 import '../services/schedule_image_exporter.dart';
 import '../services/widget_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/desktop_glass.dart';
 import '../theme/expressive_widgets.dart';
 import '../utils/schedule_blocks.dart';
 
@@ -16,6 +17,7 @@ class HorarioView extends StatefulWidget {
   final String bottomNavStyle;
   final bool disableDaySwipe;
   final int refreshTick;
+  final bool embeddedInDesktop;
 
   const HorarioView({
     super.key,
@@ -24,6 +26,7 @@ class HorarioView extends StatefulWidget {
     this.bottomNavStyle = 'floating_fab',
     this.disableDaySwipe = false,
     this.refreshTick = 0,
+    this.embeddedInDesktop = false,
   });
 
   @override
@@ -72,21 +75,31 @@ class HorarioViewState extends State<HorarioView> with SingleTickerProviderState
   }
 
   Future<void> _loadHorario() async {
-    final db = DatabaseHelper.instance;
-    final maps = await db.queryHorariosBySemester(widget.semesterId);
+    try {
+      final db = DatabaseHelper.instance;
+      final maps = await db.queryHorariosBySemester(widget.semesterId);
 
-    final semesters = await db.queryAllSemesters();
-    final currentSem = semesters.firstWhere((s) => s['id'] == widget.semesterId, orElse: () => {'name': ''});
+      final semesters = await db.queryAllSemesters();
+      final currentSem = semesters.firstWhere(
+        (s) => s['id'] == widget.semesterId,
+        orElse: () => {'name': ''},
+      );
 
-    final subjects = await db.querySubjectsBySemester(widget.semesterId);
+      final subjects = await db.querySubjectsBySemester(widget.semesterId);
 
-    if (mounted) {
-      setState(() {
-        _clases = maps.map((e) => ClaseHorario.fromMap(e)).toList();
-        _semesterName = currentSem['name'] as String;
-        _subjects = subjects;
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _clases = maps.map((e) => ClaseHorario.fromMap(e)).toList();
+          _semesterName = currentSem['name'] as String;
+          _subjects = subjects;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error loading horario: $e');
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -131,7 +144,7 @@ class HorarioViewState extends State<HorarioView> with SingleTickerProviderState
     _loadHorario();
   }
 
-  void _showAddEditDialog(int diaSemana, [ClaseHorario? existingClase]) {
+  void _showAddEditDialog(int diaSemana, [ClaseHorario? existingClase, int? initialBloque]) {
     if (_subjects.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Crea al menos un ramo en este semestre primero.')),
@@ -146,6 +159,7 @@ class HorarioViewState extends State<HorarioView> with SingleTickerProviderState
         dayName: _dias[diaSemana - 1],
         subjects: _subjects,
         existingClase: existingClase,
+        initialBloque: initialBloque,
         onSave: _saveClase,
       ),
     );
@@ -275,6 +289,10 @@ class HorarioViewState extends State<HorarioView> with SingleTickerProviderState
 
   @override
   Widget build(BuildContext context) {
+    if (widget.embeddedInDesktop) {
+      return _buildDesktopWeeklyGrid(context);
+    }
+
     if (_isLoading) return const Center(child: CircularProgressIndicator());
 
     final scheme = Theme.of(context).colorScheme;
@@ -439,6 +457,323 @@ class HorarioViewState extends State<HorarioView> with SingleTickerProviderState
       ),
     );
   }
+
+  Color _subjectColorFor(String subjectName, Color fallback) {
+    for (final s in _subjects) {
+      if ((s['name'] ?? '').toString() == subjectName) {
+        final raw = s['color'];
+        if (raw is int) return Color(raw);
+      }
+    }
+    return fallback;
+  }
+
+  /// Desktop full-week schedule grid (Mon-Fri × USM blocks).
+  Widget _buildDesktopWeeklyGrid(BuildContext context) {
+    final glass = DesktopGlassPalette.of(context);
+    final tokens = context.visualTokens;
+    final dayLabels = const ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'];
+    final todayWeekday = DateTime.now().weekday;
+
+    final slotMap = <String, List<ClaseHorario>>{};
+    for (final c in _clases) {
+      final key = '${c.diaSemana}_${c.bloque}';
+      slotMap.putIfAbsent(key, () => []).add(c);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(26, 20, 26, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AtmosphericHeroBanner(
+            tintColor: glass.accent,
+            eyebrow: 'Horario Semanal USM',
+            title: _semesterName.isEmpty ? 'Mi Horario' : _semesterName,
+            subtitle: '${_clases.length} bloque(s) programado(s) · Haz clic en una celda para añadir o editar',
+            icon: Icons.calendar_view_week_rounded,
+            actions: [
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: glass.accent,
+                  foregroundColor: glass.onAccent,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                ),
+                onPressed: () => _showAddEditDialog(todayWeekday <= 5 ? todayWeekday : 1),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Añadir Bloque', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: glass.textPrimary,
+                  side: BorderSide(color: glass.glassBorder),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                ),
+                onPressed: _exportHorario,
+                icon: const Icon(Icons.file_upload_outlined, size: 17),
+                label: const Text('Exportar'),
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _notificationsEnabled ? glass.accent : glass.textSecondary,
+                  side: BorderSide(
+                    color: _notificationsEnabled
+                        ? glass.accent.withValues(alpha: 0.45)
+                        : glass.glassBorder,
+                  ),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                ),
+                onPressed: _toggleNotifications,
+                icon: Icon(
+                  _notificationsEnabled
+                      ? Icons.notifications_active_rounded
+                      : Icons.notifications_off_outlined,
+                  size: 17,
+                ),
+                label: Text(_notificationsEnabled ? 'Alertas activas' : 'Silenciado'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: GlassPanel(
+              child: Column(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: glass.isDark
+                          ? Colors.white.withValues(alpha: 0.03)
+                          : Colors.black.withValues(alpha: 0.025),
+                      border: Border(bottom: BorderSide(color: glass.glassBorder)),
+                    ),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 108,
+                          child: Text(
+                            'BLOQUE',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.9,
+                              color: glass.textSecondary,
+                            ),
+                          ),
+                        ),
+                        for (int d = 0; d < 5; d++)
+                          Expanded(
+                            child: Container(
+                              margin: const EdgeInsets.symmetric(horizontal: 4),
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              decoration: (d + 1) == todayWeekday
+                                  ? BoxDecoration(
+                                      color: glass.accentSoft,
+                                      borderRadius: BorderRadius.circular(999),
+                                    )
+                                  : null,
+                              child: Text(
+                                dayLabels[d],
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: (d + 1) == todayWeekday
+                                      ? glass.accent
+                                      : glass.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(10),
+                      child: Column(
+                        children: ScheduleBlocks.validBlocks.map((bloque) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 74),
+                              child: IntrinsicHeight(
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    SizedBox(
+                                      width: 108,
+                                      child: Column(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Text(
+                                            '$bloque - ${bloque + 1}',
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: glass.accent,
+                                              fontFeatures: const [FontFeature.tabularFigures()],
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            ScheduleBlocks.formatBlockRange(bloque),
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              color: glass.textSecondary,
+                                              fontFeatures: const [FontFeature.tabularFigures()],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    for (int dia = 1; dia <= 5; dia++)
+                                      Expanded(
+                                        child: _buildDesktopScheduleCell(
+                                          dia: dia,
+                                          bloque: bloque,
+                                          classes: slotMap['${dia}_$bloque'] ?? const [],
+                                          glass: glass,
+                                          tokens: tokens,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDesktopScheduleCell({
+    required int dia,
+    required int bloque,
+    required List<ClaseHorario> classes,
+    required DesktopGlassPalette glass,
+    required NotasVisualTokens tokens,
+  }) {
+    if (classes.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            hoverColor: glass.accentSoft.withValues(alpha: 0.45),
+            onTap: () => _showAddEditDialog(dia, null, bloque),
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: glass.glassBorder.withValues(alpha: 0.45),
+                ),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                Icons.add_rounded,
+                size: 16,
+                color: glass.textSecondary.withValues(alpha: 0.25),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: classes.map((c) {
+          final color = _subjectColorFor(c.subjectName, glass.accent);
+          return Container(
+            margin: const EdgeInsets.only(bottom: 4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  color.withValues(alpha: glass.isDark ? 0.34 : 0.22),
+                  color.withValues(alpha: glass.isDark ? 0.16 : 0.10),
+                ],
+              ),
+              border: Border.all(
+                color: color.withValues(alpha: glass.isDark ? 0.55 : 0.45),
+                width: 1,
+              ),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => _showAddEditDialog(dia, c),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            c.subjectName,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: glass.textPrimary,
+                              height: 1.15,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            [
+                              if (c.sala.isNotEmpty) 'Sala ${c.sala}',
+                              if (c.paralelo.isNotEmpty) 'P.${c.paralelo}',
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: glass.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => _deleteClase(c),
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: Icon(
+                          Icons.close_rounded,
+                          size: 14,
+                          color: tokens.failingColor.withValues(alpha: 0.85),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
 }
 
 class _HorarioClassDialog extends StatefulWidget {
@@ -446,6 +781,7 @@ class _HorarioClassDialog extends StatefulWidget {
   final String dayName;
   final List<Map<String, dynamic>> subjects;
   final ClaseHorario? existingClase;
+  final int? initialBloque;
   final Future<void> Function(
     String subjectName,
     int diaSemana,
@@ -461,6 +797,7 @@ class _HorarioClassDialog extends StatefulWidget {
     required this.subjects,
     required this.onSave,
     this.existingClase,
+    this.initialBloque,
   });
 
   @override
@@ -481,8 +818,9 @@ class _HorarioClassDialogState extends State<_HorarioClassDialog> {
     _selectedSubjectName = widget.subjects.any((s) => s['name'] == candidateSubject)
         ? candidateSubject
         : widget.subjects.first['name'] as String;
-    final candidateBloque =
-        widget.existingClase?.bloque ?? ScheduleBlocks.validBlocks.first;
+    final candidateBloque = widget.existingClase?.bloque ??
+        widget.initialBloque ??
+        ScheduleBlocks.validBlocks.first;
     _selectedBloque = ScheduleBlocks.validBlocks.contains(candidateBloque)
         ? candidateBloque
         : ScheduleBlocks.validBlocks.first;

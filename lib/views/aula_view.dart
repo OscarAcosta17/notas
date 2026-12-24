@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import '../models/aula_course.dart';
 import '../models/ramo.dart';
 import '../services/aula_service.dart';
+import '../theme/app_theme.dart';
 import 'aula_sheets.dart';
 
 enum ResourceFilter { files, pending, deadlines, all }
@@ -15,6 +16,7 @@ class AulaView extends StatefulWidget {
   final int? selectedSemesterId;
   final VoidCallback? onAcademicDataChanged;
   final bool autoLoad;
+  final bool embeddedInDesktop;
 
   const AulaView({
     super.key,
@@ -22,6 +24,7 @@ class AulaView extends StatefulWidget {
     this.selectedSemesterId,
     this.onAcademicDataChanged,
     this.autoLoad = true,
+    this.embeddedInDesktop = false,
   });
 
   @override
@@ -674,12 +677,15 @@ class _AulaViewState extends State<AulaView> with AutomaticKeepAliveClientMixin 
 
   Widget _buildLoginView(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final bottomNavClearance = 104.0 + MediaQuery.of(context).padding.bottom;
+    final tokens = context.visualTokens;
+    final bottomNavClearance = widget.embeddedInDesktop
+        ? 28.0
+        : (104.0 + MediaQuery.of(context).padding.bottom);
 
     return SafeArea(
       bottom: false,
       child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(20, 20, 20, bottomNavClearance),
+        padding: EdgeInsets.fromLTRB(20, widget.embeddedInDesktop ? 28 : 20, 20, bottomNavClearance),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 500),
@@ -694,14 +700,14 @@ class _AulaViewState extends State<AulaView> with AutomaticKeepAliveClientMixin 
                     height: 88,
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [cs.primaryContainer, cs.secondaryContainer],
+                        colors: [tokens.accentContainer, cs.secondaryContainer],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
-                      borderRadius: BorderRadius.circular(26),
+                      borderRadius: BorderRadius.circular((tokens.cardRadius + 4).clamp(18.0, 28.0)),
                       boxShadow: [
                         BoxShadow(
-                          color: cs.primary.withValues(alpha: 0.18),
+                          color: tokens.accentColor.withValues(alpha: 0.22),
                           blurRadius: 18,
                           offset: const Offset(0, 8),
                         ),
@@ -953,16 +959,17 @@ class _AulaViewState extends State<AulaView> with AutomaticKeepAliveClientMixin 
 
   Widget _buildCoursesView(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
-    final isWide = width >= 720;
+    final isWide = widget.embeddedInDesktop || width >= 720;
     final bottomInset = MediaQuery.of(context).padding.bottom;
+    final dockBottom = widget.embeddedInDesktop ? 16.0 : (92.0 + bottomInset);
 
     return Stack(
       children: [
         isWide ? _buildWideAdaptiveBody(context) : _buildPhoneBody(context),
         Positioned(
-          left: 12,
-          right: 12,
-          bottom: 92 + bottomInset,
+          left: 16,
+          right: 16,
+          bottom: dockBottom,
           child: _buildFloatingBottomDock(context),
         ),
       ],
@@ -1118,6 +1125,7 @@ class _AulaViewState extends State<AulaView> with AutomaticKeepAliveClientMixin 
 
   Widget _buildWideAdaptiveBody(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final tokens = context.visualTokens;
     final visible = _visibleCourses;
     final selectedCourse = visible.isEmpty
         ? null
@@ -1125,7 +1133,9 @@ class _AulaViewState extends State<AulaView> with AutomaticKeepAliveClientMixin 
             (c) => c.id == _wideSelectedCourseId,
             orElse: () => visible.first,
           );
-    final bottomClearance = 120.0 + MediaQuery.of(context).padding.bottom;
+    final bottomClearance = widget.embeddedInDesktop
+        ? 84.0
+        : (120.0 + MediaQuery.of(context).padding.bottom);
 
     return SafeArea(
       bottom: false,
@@ -1135,10 +1145,10 @@ class _AulaViewState extends State<AulaView> with AutomaticKeepAliveClientMixin 
           Container(
             padding: const EdgeInsets.fromLTRB(18, 10, 12, 10),
             decoration: BoxDecoration(
-              color: cs.surface,
+              color: widget.embeddedInDesktop ? Colors.transparent : cs.surface,
               border: Border(
                 bottom: BorderSide(
-                    color: cs.outlineVariant.withValues(alpha: 0.4)),
+                    color: cs.outlineVariant.withValues(alpha: 0.35)),
               ),
             ),
             child: Row(
@@ -1151,7 +1161,7 @@ class _AulaViewState extends State<AulaView> with AutomaticKeepAliveClientMixin 
                     height: 30,
                     fit: BoxFit.cover,
                     errorBuilder: (_, _, _) =>
-                        Icon(Icons.school_rounded, color: cs.primary),
+                        Icon(Icons.school_rounded, color: tokens.accentColor),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1661,6 +1671,7 @@ class _AulaViewState extends State<AulaView> with AutomaticKeepAliveClientMixin 
     bool forceExpanded = false,
   }) {
     final cs = Theme.of(context).colorScheme;
+    final tokens = context.visualTokens;
     final isExpanded = forceExpanded || _expandedCourseIds.contains(course.id);
     final filtered = _filteredItemsForCourse(course);
     final pending = course.pendingCount;
@@ -1669,22 +1680,23 @@ class _AulaViewState extends State<AulaView> with AutomaticKeepAliveClientMixin 
         .where((r) => r.id == course.linkedRamoId)
         .cast<Ramo?>()
         .firstOrNull;
+    final cardRadius = tokens.cardRadius;
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(
         color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(cardRadius),
         border: Border.all(
           color: isExpanded
-              ? cs.primary.withValues(alpha: 0.45)
-              : cs.outlineVariant.withValues(alpha: 0.45),
+              ? tokens.accentColor.withValues(alpha: 0.48)
+              : cs.outlineVariant.withValues(alpha: 0.42),
         ),
       ),
       child: Column(
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(cardRadius),
             onTap: forceExpanded
                 ? null
                 : () {
@@ -1704,14 +1716,14 @@ class _AulaViewState extends State<AulaView> with AutomaticKeepAliveClientMixin 
                 children: [
                   CircleAvatar(
                     radius: 21,
-                    backgroundColor: cs.primaryContainer,
+                    backgroundColor: tokens.accentContainer,
                     child: Text(
                       course.cleanName.isNotEmpty
                           ? course.cleanName[0].toUpperCase()
                           : 'R',
                       style: TextStyle(
                         fontWeight: FontWeight.w900,
-                        color: cs.onPrimaryContainer,
+                        color: tokens.onAccentContainer,
                       ),
                     ),
                   ),

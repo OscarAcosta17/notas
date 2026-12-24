@@ -1,8 +1,40 @@
 #include "flutter_window.h"
 
+#include <flutter/standard_method_codec.h>
+
+#include <cstdint>
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+COLORREF ArgbToColorRef(int64_t argb) {
+  const auto r = static_cast<BYTE>((argb >> 16) & 0xFF);
+  const auto g = static_cast<BYTE>((argb >> 8) & 0xFF);
+  const auto b = static_cast<BYTE>(argb & 0xFF);
+  return RGB(r, g, b);
+}
+
+bool TryGetInt64(const flutter::EncodableMap& map,
+                 const char* key,
+                 int64_t* out_value) {
+  const auto it = map.find(flutter::EncodableValue(key));
+  if (it == map.end()) {
+    return false;
+  }
+  if (const auto* val32 = std::get_if<int32_t>(&it->second)) {
+    *out_value = static_cast<int64_t>(*val32);
+    return true;
+  }
+  if (const auto* val64 = std::get_if<int64_t>(&it->second)) {
+    *out_value = *val64;
+    return true;
+  }
+  return false;
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -28,6 +60,52 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
+  desktop_window_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "com.example.notas/desktop_window",
+          &flutter::StandardMethodCodec::GetInstance());
+
+  desktop_window_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (call.method_name() != "setWindowTheme") {
+          result->NotImplemented();
+          return;
+        }
+        const auto* args =
+            std::get_if<flutter::EncodableMap>(call.arguments());
+        if (!args) {
+          result->Error("INVALID_ARGS", "Expected map arguments");
+          return;
+        }
+
+        bool is_dark = true;
+        const auto dark_it = args->find(flutter::EncodableValue("isDark"));
+        if (dark_it != args->end()) {
+          if (const auto* dark_val = std::get_if<bool>(&dark_it->second)) {
+            is_dark = *dark_val;
+          }
+        }
+
+        int64_t caption_argb = is_dark ? 0xFF0A0F18 : 0xFFEBF0F7;
+        int64_t text_argb = is_dark ? 0xFFF2F5FA : 0xFF0F172A;
+        int64_t border_argb = is_dark ? 0xFF202B3D : 0xFFCBD5E1;
+        int64_t backdrop_type = 3;
+
+        TryGetInt64(*args, "captionColor", &caption_argb);
+        TryGetInt64(*args, "textColor", &text_argb);
+        TryGetInt64(*args, "borderColor", &border_argb);
+        TryGetInt64(*args, "backdropType", &backdrop_type);
+
+        ApplyDesktopChrome(is_dark, ArgbToColorRef(caption_argb),
+                           ArgbToColorRef(text_argb),
+                           ArgbToColorRef(border_argb),
+                           static_cast<int>(backdrop_type));
+        result->Success(flutter::EncodableValue(true));
+      });
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
@@ -41,6 +119,10 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (desktop_window_channel_) {
+    desktop_window_channel_->SetMethodCallHandler(nullptr);
+    desktop_window_channel_ = nullptr;
+  }
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

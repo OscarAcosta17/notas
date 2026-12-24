@@ -16,6 +16,15 @@ namespace {
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 
+constexpr DWORD kDwmWindowCornerPreference = 33;
+constexpr int kDwmCornerRound = 2;
+constexpr DWORD kDwmBorderColor = 34;
+constexpr DWORD kDwmCaptionColor = 35;
+constexpr DWORD kDwmTextColor = 36;
+constexpr DWORD kDwmSystemBackdropType = 38;
+constexpr int kDwmBackdropNone = 1;
+constexpr int kDwmBackdropTabbedWindow = 4;
+
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 
 /// Registry key for app theme preference.
@@ -144,6 +153,10 @@ bool Win32Window::Create(const std::wstring& title,
     return false;
   }
 
+  int corner_preference = kDwmCornerRound;
+  DwmSetWindowAttribute(window, kDwmWindowCornerPreference,
+                        &corner_preference, sizeof(corner_preference));
+
   UpdateTheme(window);
 
   return OnCreate();
@@ -213,6 +226,18 @@ Win32Window::MessageHandler(HWND hwnd,
       }
       return 0;
 
+    case WM_GETMINMAXINFO: {
+      auto* mmi = reinterpret_cast<MINMAXINFO*>(lparam);
+      if (mmi != nullptr) {
+        HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+        double scale_factor = dpi > 0 ? (dpi / 96.0) : 1.0;
+        mmi->ptMinTrackSize.x = Scale(920, scale_factor);
+        mmi->ptMinTrackSize.y = Scale(620, scale_factor);
+      }
+      return 0;
+    }
+
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       UpdateTheme(hwnd);
       return 0;
@@ -270,6 +295,39 @@ bool Win32Window::OnCreate() {
 
 void Win32Window::OnDestroy() {
   // No-op; provided for subclasses.
+}
+
+void Win32Window::ApplyDesktopChrome(bool is_dark,
+                                     COLORREF caption_color,
+                                     COLORREF text_color,
+                                     COLORREF border_color,
+                                     int backdrop_type) {
+  if (!window_handle_) {
+    return;
+  }
+
+  BOOL enable_dark_mode = is_dark ? TRUE : FALSE;
+  DwmSetWindowAttribute(window_handle_, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                        &enable_dark_mode, sizeof(enable_dark_mode));
+
+  int corner_preference = kDwmCornerRound;
+  DwmSetWindowAttribute(window_handle_, kDwmWindowCornerPreference,
+                        &corner_preference, sizeof(corner_preference));
+
+  DwmSetWindowAttribute(window_handle_, kDwmCaptionColor,
+                        &caption_color, sizeof(caption_color));
+
+  DwmSetWindowAttribute(window_handle_, kDwmTextColor,
+                        &text_color, sizeof(text_color));
+
+  DwmSetWindowAttribute(window_handle_, kDwmBorderColor,
+                        &border_color, sizeof(border_color));
+
+  if (backdrop_type >= kDwmBackdropNone &&
+      backdrop_type <= kDwmBackdropTabbedWindow) {
+    DwmSetWindowAttribute(window_handle_, kDwmSystemBackdropType,
+                          &backdrop_type, sizeof(backdrop_type));
+  }
 }
 
 void Win32Window::UpdateTheme(HWND const window) {

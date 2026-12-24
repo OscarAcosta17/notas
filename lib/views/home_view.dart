@@ -8,12 +8,14 @@ import '../services/cloud_sync_service.dart';
 import '../services/updater_service.dart';
 import '../services/widget_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/desktop_glass.dart';
 import '../theme/expressive_widgets.dart';
 import '../viewmodels/semestre_provider.dart';
 import '../viewmodels/settings_provider.dart';
 import 'add_semestre_dialog.dart';
 import 'agenda_view.dart';
 import 'aula_view.dart';
+import 'desktop/desktop_shell.dart';
 import 'edit_semestre_dialog.dart';
 import 'horario_view.dart';
 import 'semestre_detail_view.dart';
@@ -36,7 +38,7 @@ class _HomeViewState extends ConsumerState<HomeView> {
   bool _isRamoSelectionMode = false;
   int _horarioRefreshTick = 0;
   int _agendaRefreshTick = 0;
-  int _aulaRefreshTick = 0;
+  final int _aulaRefreshTick = 0;
 
   late final PageController _pageController;
   final GlobalKey<SemestreDetailViewState> _semestreDetailKey = GlobalKey<SemestreDetailViewState>();
@@ -139,9 +141,6 @@ class _HomeViewState extends ConsumerState<HomeView> {
       _programmaticTargetTab = index;
       _currentTab = index;
       if (index != 0) _isRamoSelectionMode = false;
-      if (index == 1) _horarioRefreshTick++;
-      if (index == 2) _agendaRefreshTick++;
-      if (index == 3) _aulaRefreshTick++;
     });
 
     if (_pageController.hasClients) {
@@ -173,11 +172,6 @@ class _HomeViewState extends ConsumerState<HomeView> {
     setState(() {
       _currentTab = index;
       if (index != 0) _isRamoSelectionMode = false;
-      if (_programmaticTargetTab == null && changed) {
-        if (index == 1) _horarioRefreshTick++;
-        if (index == 2) _agendaRefreshTick++;
-        if (index == 3) _aulaRefreshTick++;
-      }
     });
   }
 
@@ -634,11 +628,11 @@ class _HomeViewState extends ConsumerState<HomeView> {
     );
   }
 
-  Widget _buildEmptySemestersView(SettingsState settings) {
+  Widget _buildEmptySemestersView(String bottomNavStyle) {
     final scheme = Theme.of(context).colorScheme;
     final tokens = context.visualTokens;
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
-    final bottomGap = bottomInset + (settings.bottomNavStyle == 'dock' ? 96 : 112);
+    final bottomGap = bottomInset + (bottomNavStyle == 'dock' ? 96 : 112);
 
     return Scaffold(
       extendBodyBehindAppBar: true,
@@ -740,7 +734,12 @@ class _HomeViewState extends ConsumerState<HomeView> {
   @override
   Widget build(BuildContext context) {
     final semestres = ref.watch(semestreProvider);
-    final settings = ref.watch(settingsProvider);
+    final navCfg = ref.watch(settingsProvider.select((s) => (
+          bottomNavStyle: s.bottomNavStyle,
+          navLabelMode: s.navLabelMode,
+          semesterSelectorStyle: s.semesterSelectorStyle,
+          enableHorizontalSwipe: s.enableHorizontalSwipe,
+        )));
 
     Semestre? activeSemestre;
     if (semestres.isNotEmpty) {
@@ -748,81 +747,114 @@ class _HomeViewState extends ConsumerState<HomeView> {
       activeSemestre = idx != -1 ? semestres[idx] : semestres.last;
     }
 
-    final useCoupledFab = settings.bottomNavStyle != 'dock';
-    final useHeaderSelector = settings.semesterSelectorStyle == 'header';
+    if (DesktopLayout.isDesktopShell(context)) {
+      return DesktopShell(
+        semestres: semestres,
+        activeSemestre: activeSemestre,
+        currentTab: _currentTab,
+        onSelectTab: (idx) {
+          if (_currentTab != idx) {
+            setState(() => _currentTab = idx);
+          }
+        },
+        onSelectSemester: _selectSemester,
+        onAddSemester: _openAddSemesterDialog,
+        onSemesterOptions: _showSemesterOptions,
+        horarioRefreshTick: _horarioRefreshTick,
+        agendaRefreshTick: _agendaRefreshTick,
+        aulaRefreshTick: _aulaRefreshTick,
+        onAcademicDataChanged: () {
+          setState(() {
+            _horarioRefreshTick++;
+            _agendaRefreshTick++;
+          });
+        },
+      );
+    }
+
+    final mobileTab = _currentTab > 3 ? 0 : _currentTab;
+    final useCoupledFab = navCfg.bottomNavStyle != 'dock';
+    final useHeaderSelector = navCfg.semesterSelectorStyle == 'header';
     final showCoupledFab = useCoupledFab &&
         !_isRamoSelectionMode &&
-        (_currentTab == 0 || (_currentTab == 1 && activeSemestre != null));
+        (mobileTab == 0 || (mobileTab == 1 && activeSemestre != null));
 
     return Scaffold(
       body: Stack(
         children: [
-          PageView(
-            controller: _pageController,
-            physics: settings.enableHorizontalSwipe ? null : const NeverScrollableScrollPhysics(),
-            onPageChanged: _onPageChanged,
-            children: [
-              // Tab 0: Ramos
-              if (activeSemestre == null)
-                _buildEmptySemestersView(settings)
-              else
-                SemestreDetailView(
-                  key: _semestreDetailKey,
-                  semestre: activeSemestre,
-                  showBackButton: false,
-                  showInternalFab: !useCoupledFab,
-                  titleWidget: useHeaderSelector ? _buildHeaderTitlePill(semestres, activeSemestre) : null,
-                  headerWidget: useHeaderSelector ? null : _buildSemesterChipsBar(semestres, activeSemestre),
-                  actions: [
-                    _buildDriveSyncStatusButton(),
-                    _buildSettingsButton(),
-                  ],
-                  onSelectionModeChanged: (selecting) {
-                    if (_isRamoSelectionMode != selecting) {
-                      setState(() => _isRamoSelectionMode = selecting);
-                    }
+          RepaintBoundary(
+            child: PageView(
+              controller: _pageController,
+              physics: navCfg.enableHorizontalSwipe ? null : const NeverScrollableScrollPhysics(),
+              onPageChanged: _onPageChanged,
+              children: [
+                // Tab 0: Ramos
+                if (activeSemestre == null)
+                  _buildEmptySemestersView(navCfg.bottomNavStyle)
+                else
+                  SemestreDetailView(
+                    key: _semestreDetailKey,
+                    semestre: activeSemestre,
+                    showBackButton: false,
+                    showInternalFab: !useCoupledFab,
+                    titleWidget: useHeaderSelector ? _buildHeaderTitlePill(semestres, activeSemestre) : null,
+                    headerWidget: useHeaderSelector ? null : _buildSemesterChipsBar(semestres, activeSemestre),
+                    actions: [
+                      _buildDriveSyncStatusButton(),
+                      _buildSettingsButton(),
+                    ],
+                    onSelectionModeChanged: (selecting) {
+                      if (_isRamoSelectionMode != selecting) {
+                        setState(() => _isRamoSelectionMode = selecting);
+                      }
+                    },
+                  ),
+
+                // Tab 1: Horario
+                if (activeSemestre?.id != null)
+                  HorarioView(
+                    key: _horarioKey,
+                    semesterId: activeSemestre!.id!,
+                    showInternalFab: !useCoupledFab,
+                    bottomNavStyle: navCfg.bottomNavStyle,
+                    disableDaySwipe: navCfg.enableHorizontalSwipe,
+                    refreshTick: _horarioRefreshTick,
+                  )
+                else
+                  _buildEmptyScheduleView(),
+
+                // Tab 2: Agenda
+                AgendaView(refreshTick: _agendaRefreshTick),
+
+                // Tab 3: Aula USM
+                AulaView(
+                  refreshTick: _aulaRefreshTick,
+                  selectedSemesterId: activeSemestre?.id,
+                  onAcademicDataChanged: () {
+                    ref.read(semestreProvider.notifier).cargarSemestres();
+                    setState(() {
+                      _horarioRefreshTick++;
+                      _agendaRefreshTick++;
+                    });
                   },
                 ),
-
-              // Tab 1: Horario
-              if (activeSemestre?.id != null)
-                HorarioView(
-                  key: _horarioKey,
-                  semesterId: activeSemestre!.id!,
-                  showInternalFab: !useCoupledFab,
-                  bottomNavStyle: settings.bottomNavStyle,
-                  disableDaySwipe: settings.enableHorizontalSwipe,
-                  refreshTick: _horarioRefreshTick,
-                )
-              else
-                _buildEmptyScheduleView(),
-
-              // Tab 2: Agenda
-              AgendaView(refreshTick: _agendaRefreshTick),
-
-              // Tab 3: Aula USM
-              AulaView(
-                refreshTick: _aulaRefreshTick,
-                selectedSemesterId: activeSemestre?.id,
-                onAcademicDataChanged: () {
-                  ref.read(semestreProvider.notifier).cargarSemestres();
-                  setState(() => _agendaRefreshTick++);
-                },
-              ),
-            ],
+              ],
+            ),
           ),
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
-            child: _ExpressiveBottomNavigation(
-              currentTab: _currentTab,
-              pageController: _pageController,
-              bottomNavStyle: settings.bottomNavStyle,
-              navLabelMode: settings.navLabelMode,
-              showCoupledFab: showCoupledFab,
-              onSelectTab: _selectTab,
-              onPressedFab: () => _handleCoupledFab(activeSemestre),
+            child: RepaintBoundary(
+              child: _ExpressiveBottomNavigation(
+                currentTab: mobileTab,
+                pageController: _pageController,
+                bottomNavStyle: navCfg.bottomNavStyle,
+                navLabelMode: navCfg.navLabelMode,
+                showCoupledFab: showCoupledFab,
+                onSelectTab: _selectTab,
+                onPressedFab: () => _handleCoupledFab(activeSemestre),
+              ),
             ),
           ),
         ],

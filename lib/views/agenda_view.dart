@@ -6,12 +6,19 @@ import '../services/ics_export_service.dart';
 import '../services/notification_service.dart';
 import '../services/widget_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/desktop_glass.dart';
 import '../theme/expressive_widgets.dart';
 import 'settings_view.dart';
 
 class AgendaView extends StatefulWidget {
   final int refreshTick;
-  const AgendaView({super.key, this.refreshTick = 0});
+  final bool embeddedInDesktop;
+
+  const AgendaView({
+    super.key,
+    this.refreshTick = 0,
+    this.embeddedInDesktop = false,
+  });
 
   @override
   State<AgendaView> createState() => _AgendaViewState();
@@ -281,6 +288,10 @@ class _AgendaViewState extends State<AgendaView> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.embeddedInDesktop) {
+      return _buildDesktopAgenda(context);
+    }
+
     final scheme = Theme.of(context).colorScheme;
     final tokens = context.visualTokens;
     final topInset = MediaQuery.paddingOf(context).top + kToolbarHeight;
@@ -473,6 +484,340 @@ class _AgendaViewState extends State<AgendaView> {
         ],
       ),
       body: content,
+    );
+  }
+
+  Widget _buildDesktopAgenda(BuildContext context) {
+    final glass = DesktopGlassPalette.of(context);
+    final tokens = context.visualTokens;
+    final now = DateTime.now();
+    final next7 = now.add(const Duration(days: 7));
+
+    final upcoming7 = _evaluations.where((e) {
+      final dt = (e['eval'] as Evaluacion).fecha!;
+      return !dt.isBefore(now) && !dt.isAfter(next7);
+    }).toList();
+    final thisMonth = _evaluations.where((e) {
+      final dt = (e['eval'] as Evaluacion).fecha!;
+      return dt.year == now.year && dt.month == now.month;
+    }).toList();
+
+    final Map<String, List<Map<String, dynamic>>> grouped = {};
+    for (final data in _evaluations) {
+      final eval = data['eval'] as Evaluacion;
+      final key = '${_getMonthName(eval.fecha!.month)} ${eval.fecha!.year}';
+      grouped.putIfAbsent(key, () => []).add(data);
+    }
+    final keys = grouped.keys.toList();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(26, 20, 26, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AtmosphericHeroBanner(
+            tintColor: glass.accent,
+            eyebrow: 'Calendario Académico',
+            title: 'Agenda de Evaluaciones',
+            subtitle:
+                '${_evaluations.length} evaluación(es) agendada(s) · ${upcoming7.length} en los próximos 7 días',
+            icon: Icons.event_note_rounded,
+            actions: [
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: glass.accent,
+                  foregroundColor: glass.onAccent,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                ),
+                onPressed: _exportAgenda,
+                icon: const Icon(Icons.file_upload_outlined, size: 17),
+                label: const Text('Exportar .ics', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (_isLoading)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+          Expanded(
+            child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        flex: 65,
+                        child: _evaluations.isEmpty
+                            ? GlassPanel(
+                                child: Center(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.event_available_rounded, size: 48, color: glass.textSecondary),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        _isLoading
+                                            ? 'Cargando evaluaciones...'
+                                            : 'Sin evaluaciones agendadas',
+                                        style: TextStyle(
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w700,
+                                          color: glass.textPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Asigna fechas en la pestaña Fechas de cualquier ramo.',
+                                        style: TextStyle(color: glass.textSecondary, fontSize: 13.5),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                            : GlassPanel(
+                                child: ListView.builder(
+                                  padding: const EdgeInsets.all(16),
+                                  itemCount: keys.length,
+                                  itemBuilder: (context, sectionIndex) {
+                                    final monthKey = keys[sectionIndex];
+                                    final items = grouped[monthKey]!;
+                                    return Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
+                                          child: Row(
+                                            children: [
+                                              Text(
+                                                monthKey,
+                                                style: TextStyle(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: glass.accent,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: glass.accentSoft,
+                                                  borderRadius: BorderRadius.circular(999),
+                                                ),
+                                                child: Text(
+                                                  '${items.length}',
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: glass.accent,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        ...items.map((data) {
+                                          final eval = data['eval'] as Evaluacion;
+                                          final subjectName = data['subjectName'] as String;
+                                          final isPast = eval.fecha!.isBefore(now);
+                                          final badgeColor = isPast ? tokens.failingColor : glass.accent;
+
+                                          return Container(
+                                            margin: const EdgeInsets.only(bottom: 8),
+                                            decoration: BoxDecoration(
+                                              color: isPast
+                                                  ? tokens.failingColor.withValues(alpha: 0.06)
+                                                  : glass.isDark
+                                                      ? Colors.white.withValues(alpha: 0.03)
+                                                      : Colors.black.withValues(alpha: 0.025),
+                                              borderRadius: BorderRadius.circular(12),
+                                              border: Border.all(
+                                                color: isPast
+                                                    ? tokens.failingColor.withValues(alpha: 0.28)
+                                                    : glass.glassBorder,
+                                              ),
+                                            ),
+                                            child: ListTile(
+                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                              leading: TonalIconBadge(icon: Icons.event_rounded, color: badgeColor, size: 38),
+                                              title: Text(
+                                                eval.nombre,
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 14,
+                                                  color: glass.textPrimary,
+                                                  decoration: isPast ? TextDecoration.lineThrough : null,
+                                                ),
+                                              ),
+                                              subtitle: Text(
+                                                subjectName,
+                                                style: TextStyle(fontSize: 12.5, color: glass.textSecondary),
+                                              ),
+                                              trailing: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                                    decoration: BoxDecoration(
+                                                      color: badgeColor.withValues(alpha: 0.14),
+                                                      borderRadius: BorderRadius.circular(999),
+                                                    ),
+                                                    child: Text(
+                                                      _formatDateTime(eval.fecha!),
+                                                      style: TextStyle(
+                                                        fontSize: 11.5,
+                                                        fontWeight: FontWeight.w700,
+                                                        color: badgeColor,
+                                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  IconButton(
+                                                    tooltip: 'Opciones',
+                                                    visualDensity: VisualDensity.compact,
+                                                    icon: Icon(Icons.more_horiz_rounded, color: glass.textSecondary),
+                                                    onPressed: () => _showActionDialog(eval, subjectName),
+                                                  ),
+                                                ],
+                                              ),
+                                              onTap: () => _showEditDialog(eval, subjectName),
+                                            ),
+                                          );
+                                        }),
+                                        const SizedBox(height: 10),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        flex: 35,
+                        child: Column(
+                          children: [
+                            GlassPanel(
+                              padding: const EdgeInsets.all(18),
+                              child: Row(
+                                children: [
+                                  _buildAgendaStat('7 Días', '${upcoming7.length}', glass.accent, glass),
+                                  const SizedBox(width: 10),
+                                  _buildAgendaStat('Este Mes', '${thisMonth.length}', tokens.passingColor, glass),
+                                  const SizedBox(width: 10),
+                                  _buildAgendaStat('Total', '${_evaluations.length}', glass.textPrimary, glass),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Expanded(
+                              child: GlassPanel(
+                                padding: const EdgeInsets.all(18),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Icon(Icons.bolt_rounded, size: 18, color: glass.accent),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          'Próximas Entregas',
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w700,
+                                            color: glass.textPrimary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Expanded(
+                                      child: upcoming7.isEmpty
+                                          ? Center(
+                                              child: Text(
+                                                'Sin evaluaciones en los próximos 7 días.',
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(fontSize: 13, color: glass.textSecondary),
+                                              ),
+                                            )
+                                          : ListView.separated(
+                                              itemCount: upcoming7.length,
+                                              separatorBuilder: (_, _) => Divider(height: 14, color: glass.glassBorder),
+                                              itemBuilder: (context, idx) {
+                                                final item = upcoming7[idx];
+                                                final ev = item['eval'] as Evaluacion;
+                                                final subj = item['subjectName'] as String;
+                                                return Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      ev.nombre,
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontWeight: FontWeight.w700,
+                                                        fontSize: 13.5,
+                                                        color: glass.textPrimary,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 2),
+                                                    Text(
+                                                      '$subj · ${_formatDateTime(ev.fecha!)}',
+                                                      style: TextStyle(fontSize: 12, color: glass.accent),
+                                                    ),
+                                                  ],
+                                                );
+                                              },
+                                            ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAgendaStat(String label, String value, Color color, DesktopGlassPalette glass) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+        decoration: BoxDecoration(
+          color: glass.isDark
+              ? Colors.white.withValues(alpha: 0.03)
+              : Colors.black.withValues(alpha: 0.025),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: glass.glassBorder),
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: color,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: glass.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

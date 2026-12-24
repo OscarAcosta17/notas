@@ -36,14 +36,14 @@ class _AppInfoViewState extends State<AppInfoView> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Novedades (v1.3.1)'),
+        title: const Text('Novedades (v1.4.0)'),
         content: const SingleChildScrollView(
           child: Text(
-            '• 🏛️ Port Completo y Fiel de Aula-Scrapt USM: Crawleo completo de secciones multi-pestaña (onetopic/Tiles), aplanado automático de carpetas /mod/folder/ de Moodle, desenrollado de wrappers HTML, reparación UTF-8 de nombres, tamaños previos vía HEAD y enlaces embebidos.\n'
-            '• 📁 Explorador de Carpeta Destino y Grafos .md para Obsidian: Elige exactamente dónde guardar tus descargas (Obsidian, Documents, externa Android o Windows), configura subcarpetas por ramo y genera automáticamente "00 - Indice Aula" y "00 - Seccion" con [[wikilinks]].\n'
-            '• 🔔 Diseño Fiel de Aula-Scrapt + Sinergia NotasApp: Vista móvil y escritorio en 2 paneles, Radar de entregas, notificaciones de novedades, configuración avanzada y sincronización directa con Ramos y Agenda de NotasApp.\n'
-            '• ☁️ Indicador Vivo de Google Drive y Renovación de Token Expirado: Muestra estado sincronizado, pendiente o token expirado directamente en Inicio y Datos y Respaldo, con alerta y flujo de renovación en 1 toque.\n'
-            '• 💻 Incluye además: Instalador real de Windows (.exe) auto-actualizable, GitHub Gist, 6 iconos Android 17 y Reporte de Fallos en GitHub Issues.',
+            '• 🖥️ Nuevo Diseño de Escritorio Glass (Windows): Barra superior delgada con historial y buscador (Ctrl+K), panel lateral con acceso directo a tus ramos, cabecera atmosférica, vista semanal completa en Horario (Lunes a Viernes × bloques USM), Agenda y Configuración en 2 paneles, barra de estado inferior y atajos de teclado (Ctrl+1..5, Ctrl+N, Esc).\n'
+            '• 🪟 Integración Nativa Windows 11: Ventana centrada con tamaño mínimo inteligente, esquinas redondeadas y barra de título sincronizada con el tema claro/oscuro.\n'
+            '• 📱 Experiencia Android Más Limpia: Buscador integrado en píldora, botones rápidos de vista compacta y cuadrícula, contador de ramos y mayor coherencia visual con Aula USM.\n'
+            '• 🔄 Actualizador de Windows Rehecho: Detección automática entre versión instalable (.exe) y portable (.zip), manejo correcto de carpetas con espacios o tildes, reintentos ante archivos en uso, registro de diagnóstico y recuperación asistida si algo falla.\n'
+            '• ⚡ Arranque y Fluidez Mejorados: Inicialización diferida en el arranque, menor consumo al cambiar entre secciones y aislamiento de repintados.',
           ),
         ),
         actions: [

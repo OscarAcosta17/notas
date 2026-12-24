@@ -13,6 +13,8 @@ import '../theme/expressive_widgets.dart';
 import 'app_cache_service.dart';
 import 'notification_service.dart';
 
+enum WindowsUpdatePackageKind { installerExe, portableZip }
+
 class ReleaseUpdateInfo {
   final String currentVersion;
   final String latestVersion;
@@ -20,6 +22,8 @@ class ReleaseUpdateInfo {
   final String releaseNotes;
   final int? apkSizeBytes;
   final String? expectedSha256;
+  final String? assetName;
+  final bool isWindowsPortable;
 
   const ReleaseUpdateInfo({
     required this.currentVersion,
@@ -28,6 +32,8 @@ class ReleaseUpdateInfo {
     required this.releaseNotes,
     this.apkSizeBytes,
     this.expectedSha256,
+    this.assetName,
+    this.isWindowsPortable = false,
   });
 }
 
@@ -92,16 +98,257 @@ class UpdaterService {
         : filtered;
   }
 
+  static String _psQuote(String value) => value.replaceAll("'", "''");
+
+  /// Detects whether NotasApp was installed via Inno Setup (presence of unins*.exe).
+  static bool isInnoSetupInstallation(String appDir) {
+    try {
+      final dir = Directory(appDir);
+      if (!dir.existsSync()) return false;
+      for (final entity in dir.listSync(followLinks: false)) {
+        if (entity is File) {
+          final lower = p.basename(entity.path).toLowerCase();
+          if (lower.startsWith('unins') && lower.endsWith('.exe')) {
+            return true;
+          }
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  /// Checks whether [dirPath] allows file writes without UAC elevation.
+  static bool isDirectoryWritable(String dirPath) {
+    File? probe;
+    try {
+      probe = File(p.join(dirPath, '.notas_write_probe_$pid'));
+      probe.writeAsStringSync('ok', flush: true);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      try {
+        if (probe != null && probe.existsSync()) {
+          probe.deleteSync();
+        }
+      } catch (_) {}
+    }
+  }
+
+  /// Selects the best Windows asset from GitHub Releases according to install mode.
+  static Map<String, dynamic>? selectWindowsReleaseAsset(
+    List<dynamic> assets, {
+    required bool preferInstaller,
+  }) {
+    Map<String, dynamic>? exeAsset;
+    Map<String, dynamic>? zipAsset;
+    for (final raw in assets) {
+      if (raw is! Map<String, dynamic>) continue;
+      final name = (raw['name'] ?? '').toString().toLowerCase();
+      if (name == 'sha256sums.txt') continue;
+      if (name.endsWith('.exe') && exeAsset == null) {
+        exeAsset = raw;
+      } else if (name.endsWith('.zip') && zipAsset == null) {
+        zipAsset = raw;
+      }
+    }
+    return preferInstaller ? (exeAsset ?? zipAsset) : (zipAsset ?? exeAsset);
+  }
+
+  /// Builds a resilient PowerShell 5.1 update script for both Inno Setup (.exe)
+  /// and portable (.zip) installations, complete with logging, unblocking,
+  /// lock-wait retries, elevation support, and interactive fallback.
+  static String buildWindowsUpdateScript({
+    required int currentPid,
+    required String packagePath,
+    required String currentExePath,
+    required String appDir,
+    required String extractDir,
+    required String logPath,
+    required String innoLogPath,
+    required bool isExeInstaller,
+    required bool needsElevation,
+  }) {
+    return '''
+\$ErrorActionPreference = 'Stop'
+\$currentPid = $currentPid
+\$packagePath = '${_psQuote(packagePath)}'
+\$currentExe = '${_psQuote(currentExePath)}'
+\$appDir = '${_psQuote(appDir)}'
+\$extractDir = '${_psQuote(extractDir)}'
+\$logPath = '${_psQuote(logPath)}'
+\$innoLogPath = '${_psQuote(innoLogPath)}'
+\$isExe = ${isExeInstaller ? r'$true' : r'$false'}
+\$needsElevation = ${needsElevation ? r'$true' : r'$false'}
+
+function Write-UpdateLog([string]\$Message) {
+  try {
+    \$ts = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+    Add-Content -LiteralPath \$logPath -Value "[\$ts] \$Message" -Encoding UTF8
+  } catch {}
+}
+
+function Show-UpdatePopup([string]\$Message, [string]\$Title = 'NotasApp - Actualización') {
+  try {
+    \$wshell = New-Object -ComObject WScript.Shell
+    [void]\$wshell.Popup(\$Message, 0, \$Title, 48)
+  } catch {}
+}
+
+function Wait-FilesUnlocked([string]\$DirPath, [int]\$MaxSeconds = 15) {
+  \$deadline = (Get-Date).AddSeconds(\$MaxSeconds)
+  \$targets = @('notas.exe', 'flutter_windows.dll')
+  while ((Get-Date) -lt \$deadline) {
+    \$locked = \$false
+    foreach (\$name in \$targets) {
+      \$candidate = Join-Path \$DirPath \$name
+      if (Test-Path -LiteralPath \$candidate) {
+        try {
+          \$stream = [System.IO.File]::Open(\$candidate, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+          \$stream.Close()
+        } catch {
+          \$locked = \$true
+          break
+        }
+      }
+    }
+    if (-not \$locked) { return }
+    Start-Sleep -Milliseconds 350
+  }
+  Write-UpdateLog 'Aviso: algunos archivos siguieron bloqueados tras esperar.'
+}
+
+function Resolve-InstalledExe([string]\$PreferredDir, [string]\$FallbackExe) {
+  \$direct = Join-Path \$PreferredDir 'notas.exe'
+  if (Test-Path -LiteralPath \$direct) { return \$direct }
+  foreach (\$regPath in @(
+    'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{8E7D9A4C-5F2B-4B9E-A6D1-20260705C0DE}_is1',
+    'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{8E7D9A4C-5F2B-4B9E-A6D1-20260705C0DE}_is1'
+  )) {
+    if (Test-Path \$regPath) {
+      \$loc = (Get-ItemProperty -LiteralPath \$regPath -ErrorAction SilentlyContinue).InstallLocation
+      if (\$loc) {
+        \$candidate = Join-Path \$loc 'notas.exe'
+        if (Test-Path -LiteralPath \$candidate) { return \$candidate }
+      }
+    }
+  }
+  \$defaultExe = Join-Path \$env:LOCALAPPDATA 'Programs\\NotasApp\\notas.exe'
+  if (Test-Path -LiteralPath \$defaultExe) { return \$defaultExe }
+  return \$FallbackExe
+}
+
+try {
+  Write-UpdateLog "Inicio de actualización. PID=\$currentPid IsExe=\$isExe NeedsElevation=\$needsElevation AppDir=\$appDir"
+  if (-not (Test-Path -LiteralPath \$packagePath)) {
+    throw "No se encontró el paquete descargado: \$packagePath"
+  }
+
+  Unblock-File -LiteralPath \$packagePath -ErrorAction SilentlyContinue
+  Wait-Process -Id \$currentPid -Timeout 20 -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds 400
+  Wait-FilesUnlocked -DirPath \$appDir -MaxSeconds 15
+
+  if (\$isExe) {
+    \$scopeArg = if (\$needsElevation) { '/ALLUSERS' } else { '/CURRENTUSER' }
+    \$innoArgs = @(
+      '/SP-',
+      '/SILENT',
+      '/SUPPRESSMSGBOXES',
+      '/NORESTART',
+      '/CLOSEAPPLICATIONS',
+      '/FORCECLOSEAPPLICATIONS',
+      \$scopeArg,
+      "/DIR=`"\$appDir`"",
+      "/LOG=`"\$innoLogPath`""
+    )
+    Write-UpdateLog ("Ejecutando instalador Inno Setup: " + (\$innoArgs -join ' '))
+    if (\$needsElevation) {
+      \$proc = Start-Process -FilePath \$packagePath -ArgumentList \$innoArgs -Verb RunAs -Wait -PassThru
+    } else {
+      \$proc = Start-Process -FilePath \$packagePath -ArgumentList \$innoArgs -Wait -PassThru
+    }
+    Write-UpdateLog "ExitCode instalador: \$(\$proc.ExitCode)"
+
+    if (\$proc.ExitCode -eq 0) {
+      \$targetExe = Resolve-InstalledExe -PreferredDir \$appDir -FallbackExe \$currentExe
+      Write-UpdateLog "Relanzando aplicación: \$targetExe"
+      if (Test-Path -LiteralPath \$targetExe) {
+        Start-Process -FilePath \$targetExe -WorkingDirectory (Split-Path -LiteralPath \$targetExe -Parent)
+      }
+    } else {
+      Write-UpdateLog "Fallo silencioso (ExitCode=\$(\$proc.ExitCode)). Abriendo instalador interactivo."
+      Show-UpdatePopup "La actualización automática no pudo completarse (código \$(\$proc.ExitCode)). Se abrirá el instalador para que puedas completarla manualmente.`n`nLog: \$logPath"
+      Start-Process -FilePath \$packagePath
+    }
+  } else {
+    Write-UpdateLog "Extrayendo paquete portable en \$extractDir"
+    if (Test-Path -LiteralPath \$extractDir) {
+      Remove-Item -LiteralPath \$extractDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Expand-Archive -LiteralPath \$packagePath -DestinationPath \$extractDir -Force
+
+    \$sourceRoot = \$extractDir
+    if (-not (Test-Path -LiteralPath (Join-Path \$sourceRoot 'notas.exe'))) {
+      \$subDirs = Get-ChildItem -LiteralPath \$extractDir -Directory
+      if (\$subDirs.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path \$subDirs[0].FullName 'notas.exe'))) {
+        \$sourceRoot = \$subDirs[0].FullName
+      } else {
+        throw "El archivo ZIP no contiene notas.exe en su raíz."
+      }
+    }
+
+    \$copied = \$false
+    \$lastErr = \$null
+    for (\$attempt = 1; \$attempt -le 6; \$attempt++) {
+      try {
+        Copy-Item -Path (Join-Path \$sourceRoot '*') -Destination \$appDir -Recurse -Force
+        \$copied = \$true
+        break
+      } catch {
+        \$lastErr = \$_
+        Write-UpdateLog "Reintento \$attempt/6 de copia portable falló: \$(\$_.Exception.Message)"
+        Start-Sleep -Milliseconds 500
+      }
+    }
+    if (-not \$copied) {
+      throw "No se pudieron reemplazar los archivos tras 6 intentos: \$lastErr"
+    }
+
+    Remove-Item -LiteralPath \$extractDir -Recurse -Force -ErrorAction SilentlyContinue
+    Write-UpdateLog "Actualización portable completada. Relanzando \$currentExe"
+    if (Test-Path -LiteralPath \$currentExe) {
+      Start-Process -FilePath \$currentExe -WorkingDirectory \$appDir
+    }
+  }
+} catch {
+  \$errMsg = \$_.Exception.Message
+  Write-UpdateLog "ERROR CRÍTICO: \$errMsg"
+  Show-UpdatePopup "No se pudo completar la actualización de NotasApp.`n`nDetalle: \$errMsg`nLog: \$logPath"
+  try {
+    if (Test-Path -LiteralPath \$packagePath) {
+      Start-Process -FilePath 'explorer.exe' -ArgumentList "/select,`"\$packagePath`""
+    }
+  } catch {}
+} finally {
+  Remove-Item -LiteralPath \$MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
+}
+''';
+  }
+
   static Future<_UpdateCheckResult> _fetchLatestUpdateResult() async {
     final client = http.Client();
     try {
       final packageInfo = await PackageInfo.fromPlatform();
-      final currentVersion = packageInfo.version;
+      final currentVersion = packageInfo.version.split('+').first.split('-').first.trim();
 
       final url = Uri.parse('https://api.github.com/repos/$repoOwner/$repoName/releases/latest');
       final response = await client.get(
         url,
-        headers: const {'Accept': 'application/vnd.github+json'},
+        headers: const {
+          'Accept': 'application/vnd.github+json',
+          'User-Agent': 'NotasApp-Updater',
+        },
       ).timeout(const Duration(seconds: 12));
 
       if (response.statusCode != 200) {
@@ -116,7 +363,7 @@ class UpdaterService {
         latestTag = latestTag.substring(1);
       }
       // Strip optional pre-release/build suffix when comparing X.Y.Z
-      final cleanLatest = latestTag.split('+').first.split('-').first;
+      final cleanLatest = latestTag.split('+').first.split('-').first.trim();
 
       if (cleanLatest != currentVersion && _isNewer(currentVersion, cleanLatest)) {
         if (!Platform.isAndroid && !Platform.isWindows) {
@@ -131,32 +378,43 @@ class UpdaterService {
         String? selectedAssetName;
         int? apkSize;
         String? checksumsUrl;
+        bool isWindowsPortable = false;
 
         for (final rawAsset in assets) {
           if (rawAsset is Map<String, dynamic>) {
-            final originalName = (rawAsset['name'] ?? '').toString();
-            final name = originalName.toLowerCase();
+            final name = (rawAsset['name'] ?? '').toString().toLowerCase();
             if (name == 'sha256sums.txt') {
               checksumsUrl = rawAsset['browser_download_url']?.toString();
-              continue;
+              break;
             }
-            if (isWindows) {
-              if (name.endsWith('.exe')) {
+          }
+        }
+
+        if (isWindows) {
+          final appDir = File(Platform.resolvedExecutable).parent.path;
+          final preferInstaller = isInnoSetupInstallation(appDir);
+          final selected = selectWindowsReleaseAsset(
+            assets,
+            preferInstaller: preferInstaller,
+          );
+          if (selected != null) {
+            selectedAssetName = (selected['name'] ?? '').toString();
+            downloadUrl = selected['browser_download_url']?.toString();
+            final sizeVal = selected['size'];
+            apkSize = sizeVal is int ? sizeVal : (sizeVal is num ? sizeVal.toInt() : null);
+            isWindowsPortable = selectedAssetName.toLowerCase().endsWith('.zip');
+          }
+        } else {
+          for (final rawAsset in assets) {
+            if (rawAsset is Map<String, dynamic>) {
+              final originalName = (rawAsset['name'] ?? '').toString();
+              if (originalName.toLowerCase().endsWith('.apk')) {
                 downloadUrl = rawAsset['browser_download_url']?.toString();
                 selectedAssetName = originalName;
                 final sizeVal = rawAsset['size'];
                 apkSize = sizeVal is int ? sizeVal : (sizeVal is num ? sizeVal.toInt() : null);
-              } else if (name.endsWith('.zip') && downloadUrl == null) {
-                downloadUrl = rawAsset['browser_download_url']?.toString();
-                selectedAssetName = originalName;
-                final sizeVal = rawAsset['size'];
-                apkSize = sizeVal is int ? sizeVal : (sizeVal is num ? sizeVal.toInt() : null);
+                break;
               }
-            } else if (name.endsWith('.apk') && downloadUrl == null) {
-              downloadUrl = rawAsset['browser_download_url']?.toString();
-              selectedAssetName = originalName;
-              final sizeVal = rawAsset['size'];
-              apkSize = sizeVal is int ? sizeVal : (sizeVal is num ? sizeVal.toInt() : null);
             }
           }
         }
@@ -188,6 +446,8 @@ class UpdaterService {
               releaseNotes: _sanitizeNotes(data['body']?.toString()),
               apkSizeBytes: apkSize,
               expectedSha256: expectedSha256,
+              assetName: selectedAssetName,
+              isWindowsPortable: isWindowsPortable,
             ),
           );
         }
@@ -748,73 +1008,94 @@ class _UpdateScreenState extends State<UpdateScreen> {
       appBar: const FrostedAppBar(
         title: Text('Actualización Disponible'),
       ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 28 + bottomInset),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(tokens.cardRadius),
-              border: Border.all(color: tokens.accentColor.withValues(alpha: 0.35)),
-            ),
-            child: Column(
-              children: [
-                TonalIconBadge(
-                  icon: Icons.system_update_rounded,
-                  color: tokens.accentColor,
-                  size: 64,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 660),
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 28 + bottomInset),
+            children: [
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(tokens.cardRadius),
+                  border: Border.all(color: tokens.accentColor.withValues(alpha: 0.35)),
                 ),
-                const SizedBox(height: 14),
-                Text(
-                  'Nueva versión v${widget.info.latestVersion}',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
+                child: Column(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: tokens.accentContainer,
-                        borderRadius: BorderRadius.circular(AppTheme.radiusFull),
-                      ),
-                      child: Text(
-                        'v${widget.info.currentVersion}  ➔  v${widget.info.latestVersion}',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: tokens.onAccentContainer,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
+                    TonalIconBadge(
+                      icon: Icons.system_update_rounded,
+                      color: tokens.accentColor,
+                      size: 64,
                     ),
-                    if (sizeLabel != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: scheme.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(AppTheme.radiusFull),
-                        ),
-                        child: Text(
-                          sizeLabel,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: scheme.onSurfaceVariant,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                    const SizedBox(height: 14),
+                    Text(
+                      'Nueva versión v${widget.info.latestVersion}',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: tokens.accentContainer,
+                            borderRadius: BorderRadius.circular(AppTheme.radiusFull),
+                          ),
+                          child: Text(
+                            'v${widget.info.currentVersion}  ➔  v${widget.info.latestVersion}',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.onAccentContainer,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
                           ),
                         ),
-                      ),
+                        if (sizeLabel != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(AppTheme.radiusFull),
+                            ),
+                            child: Text(
+                              sizeLabel,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: scheme.onSurfaceVariant,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                        if (Platform.isWindows)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(AppTheme.radiusFull),
+                            ),
+                            child: Text(
+                              widget.info.isWindowsPortable
+                                  ? 'Portable (.zip)'
+                                  : 'Instalador (.exe)',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
-              ],
-            ),
-          ),
+              ),
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(18),
@@ -913,9 +1194,22 @@ class _UpdateScreenState extends State<UpdateScreen> {
               ],
             ),
           ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
+  }
+
+  Future<void> _openDownloadedPackageFolder() async {
+    try {
+      final (_, finalFile) = await _resolveApkFiles();
+      if (await finalFile.exists()) {
+        await Process.start('explorer.exe', ['/select,${finalFile.path}']);
+      } else {
+        await Process.start('explorer.exe', [finalFile.parent.path]);
+      }
+    } catch (_) {}
   }
 
   List<Widget> _buildActionButtons(BuildContext context) {
@@ -940,6 +1234,12 @@ class _UpdateScreenState extends State<UpdateScreen> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cerrar'),
         ),
+        if (_hasError && Platform.isWindows)
+          TextButton.icon(
+            onPressed: _openDownloadedPackageFolder,
+            icon: const Icon(Icons.folder_open_rounded, size: 17),
+            label: const Text('Abrir carpeta'),
+          ),
         const Spacer(),
         FilledButton.icon(
           onPressed: _installApk,
@@ -978,8 +1278,6 @@ class _UpdateScreenState extends State<UpdateScreen> {
     ];
   }
 
-  String _psQuote(String value) => value.replaceAll("'", "''");
-
   Future<void> _installWindowsUpdate(File packageFile) async {
     if (!await packageFile.exists()) {
       throw const FileSystemException('Paquete de actualización no encontrado.');
@@ -988,63 +1286,30 @@ class _UpdateScreenState extends State<UpdateScreen> {
     final appDir = File(currentExePath).parent.path;
     final packagePath = packageFile.path;
     final isExeInstaller = packagePath.toLowerCase().endsWith('.exe');
+    final needsElevation = isExeInstaller && !UpdaterService.isDirectoryWritable(appDir);
     final tempDir = await AppCacheService.getCacheDirectory();
     final psFile = File(p.join(tempDir.path, 'notas_auto_update_$pid.ps1'));
     final extractDir = p.join(tempDir.path, 'notas_update_extract_$pid');
+    final logPath = p.join(tempDir.path, 'windows_update.log');
+    final innoLogPath = p.join(tempDir.path, 'inno_setup_update.log');
 
-    final psScript = '''
-\$ErrorActionPreference = 'Stop'
-\$currentPid = $pid
-Wait-Process -Id \$currentPid -Timeout 12 -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 500
-\$packagePath = '${_psQuote(packagePath)}'
-\$currentExe = '${_psQuote(currentExePath)}'
-\$appDir = '${_psQuote(appDir)}'
-\$extractDir = '${_psQuote(extractDir)}'
-\$isExe = ${isExeInstaller ? r'$true' : r'$false'}
+    final psScript = UpdaterService.buildWindowsUpdateScript(
+      currentPid: pid,
+      packagePath: packagePath,
+      currentExePath: currentExePath,
+      appDir: appDir,
+      extractDir: extractDir,
+      logPath: logPath,
+      innoLogPath: innoLogPath,
+      isExeInstaller: isExeInstaller,
+      needsElevation: needsElevation,
+    );
 
-if (\$isExe) {
-  \$proc = Start-Process -FilePath \$packagePath -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS' -Wait -PassThru
-  \$targetExe = \$null
-  foreach (\$regPath in @(
-    'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{8E7D9A4C-5F2B-4B9E-A6D1-20260705C0DE}_is1',
-    'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{8E7D9A4C-5F2B-4B9E-A6D1-20260705C0DE}_is1'
-  )) {
-    if (Test-Path \$regPath) {
-      \$loc = (Get-ItemProperty -LiteralPath \$regPath -ErrorAction SilentlyContinue).InstallLocation
-      if (\$loc) {
-        \$candidate = Join-Path \$loc 'notas.exe'
-        if (Test-Path -LiteralPath \$candidate) {
-          \$targetExe = \$candidate
-          break
-        }
-      }
-    }
-  }
-  if (-not \$targetExe) {
-    \$defaultExe = Join-Path \$env:LOCALAPPDATA 'Programs\\NotasApp\\notas.exe'
-    if (Test-Path -LiteralPath \$defaultExe) { \$targetExe = \$defaultExe }
-  }
-  if (-not \$targetExe) { \$targetExe = \$currentExe }
-  if (Test-Path -LiteralPath \$targetExe) {
-    Start-Process -FilePath \$targetExe
-  }
-} else {
-  if (Test-Path -LiteralPath \$extractDir) {
-    Remove-Item -LiteralPath \$extractDir -Recurse -Force -ErrorAction SilentlyContinue
-  }
-  Expand-Archive -LiteralPath \$packagePath -DestinationPath \$extractDir -Force
-  Copy-Item -Path (Join-Path \$extractDir '*') -Destination \$appDir -Recurse -Force
-  Remove-Item -LiteralPath \$extractDir -Recurse -Force -ErrorAction SilentlyContinue
-  if (Test-Path -LiteralPath \$currentExe) {
-    Start-Process -FilePath \$currentExe
-  }
-}
-
-Remove-Item -LiteralPath \$MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
-''';
-
-    await psFile.writeAsString(psScript, flush: true);
+    // Write UTF-8 with BOM so Windows PowerShell 5.1 parses accented paths correctly.
+    await psFile.writeAsBytes(
+      <int>[0xEF, 0xBB, 0xBF, ...utf8.encode(psScript)],
+      flush: true,
+    );
 
     if (mounted) {
       setState(() {
@@ -1056,11 +1321,20 @@ Remove-Item -LiteralPath \$MyInvocation.MyCommand.Path -Force -ErrorAction Silen
 
     await Process.start(
       'powershell.exe',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psFile.path],
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-WindowStyle',
+        'Hidden',
+        '-File',
+        psFile.path,
+      ],
       mode: ProcessStartMode.detached,
     );
 
-    await Future<void>.delayed(const Duration(milliseconds: 250));
+    await Future<void>.delayed(const Duration(milliseconds: 350));
     exit(0);
   }
 }

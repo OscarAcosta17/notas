@@ -193,5 +193,94 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  *app-release.a
         expect(await SecureCredentialStore.read('dpapi_key'), 'windows_dpapi_secret_123');
       }
     });
+
+    test('UpdaterService Windows helpers select right asset, detect Inno Setup, and generate safe PowerShell scripts', () async {
+      const assets = [
+        {
+          'name': 'NotasApp-Setup-v1.4.0.exe',
+          'browser_download_url': 'https://github.com/OscarAcosta17/notas/releases/download/v1.4.0/NotasApp-Setup-v1.4.0.exe',
+          'size': 15000000,
+        },
+        {
+          'name': 'NotasApp-Windows-v1.4.0.zip',
+          'browser_download_url': 'https://github.com/OscarAcosta17/notas/releases/download/v1.4.0/NotasApp-Windows-v1.4.0.zip',
+          'size': 17000000,
+        },
+        {
+          'name': 'SHA256SUMS.txt',
+          'browser_download_url': 'https://github.com/OscarAcosta17/notas/releases/download/v1.4.0/SHA256SUMS.txt',
+          'size': 250,
+        },
+      ];
+
+      expect(
+        UpdaterService.selectWindowsReleaseAsset(assets, preferInstaller: true)?['name'],
+        'NotasApp-Setup-v1.4.0.exe',
+      );
+      expect(
+        UpdaterService.selectWindowsReleaseAsset(assets, preferInstaller: false)?['name'],
+        'NotasApp-Windows-v1.4.0.zip',
+      );
+      expect(
+        UpdaterService.selectWindowsReleaseAsset([assets[1]], preferInstaller: true)?['name'],
+        'NotasApp-Windows-v1.4.0.zip',
+      );
+
+      final tmp = await Directory.systemTemp.createTemp('notas_inno_detect_');
+      addTearDown(() async {
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      });
+      expect(UpdaterService.isInnoSetupInstallation(tmp.path), isFalse);
+      expect(UpdaterService.isDirectoryWritable(tmp.path), isTrue);
+      await File('${tmp.path}${Platform.pathSeparator}unins000.exe').writeAsString('stub');
+      expect(UpdaterService.isInnoSetupInstallation(tmp.path), isTrue);
+
+      final userExeScript = UpdaterService.buildWindowsUpdateScript(
+        currentPid: 1234,
+        packagePath: r'C:\Temp\NotasApp-Setup-v1.4.0.exe',
+        currentExePath: r'C:\Users\Test\AppData\Local\Programs\NotasApp\notas.exe',
+        appDir: r'C:\Users\Test\AppData\Local\Programs\NotasApp',
+        extractDir: r'C:\Temp\extract',
+        logPath: r'C:\Temp\windows_update.log',
+        innoLogPath: r'C:\Temp\inno.log',
+        isExeInstaller: true,
+        needsElevation: false,
+      );
+      expect(userExeScript, contains('Unblock-File'));
+      expect(userExeScript, contains('/CURRENTUSER'));
+      expect(userExeScript, contains('/DIR='));
+      expect(userExeScript, contains('/LOG='));
+      expect(userExeScript, contains(r'$needsElevation = $false'));
+
+      final adminExeScript = UpdaterService.buildWindowsUpdateScript(
+        currentPid: 1234,
+        packagePath: r'C:\Temp\NotasApp-Setup-v1.4.0.exe',
+        currentExePath: r'C:\Program Files\NotasApp\notas.exe',
+        appDir: r'C:\Program Files\NotasApp',
+        extractDir: r'C:\Temp\extract',
+        logPath: r'C:\Temp\windows_update.log',
+        innoLogPath: r'C:\Temp\inno.log',
+        isExeInstaller: true,
+        needsElevation: true,
+      );
+      expect(adminExeScript, contains(r'$needsElevation = $true'));
+      expect(adminExeScript, contains('/ALLUSERS'));
+      expect(adminExeScript, contains('-Verb RunAs'));
+
+      final portableZipScript = UpdaterService.buildWindowsUpdateScript(
+        currentPid: 1234,
+        packagePath: r'C:\Temp\NotasApp-Windows-v1.4.0.zip',
+        currentExePath: r'D:\Apps\NotasApp\notas.exe',
+        appDir: r'D:\Apps\NotasApp',
+        extractDir: r'C:\Temp\extract',
+        logPath: r'C:\Temp\windows_update.log',
+        innoLogPath: r'C:\Temp\inno.log',
+        isExeInstaller: false,
+        needsElevation: false,
+      );
+      expect(portableZipScript, contains('Expand-Archive'));
+      expect(portableZipScript, contains('Reintento'));
+      expect(portableZipScript, contains('Start-Process -FilePath \$currentExe'));
+    });
   });
 }

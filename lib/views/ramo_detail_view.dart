@@ -6,6 +6,7 @@ import '../models/ramo.dart';
 import '../services/notification_service.dart';
 import '../services/widget_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/desktop_glass.dart';
 import '../theme/expressive_widgets.dart';
 import '../viewmodels/categoria_provider.dart';
 
@@ -17,7 +18,15 @@ import 'grade_input_field.dart';
 
 class RamoDetailView extends ConsumerStatefulWidget {
   final Ramo ramo;
-  const RamoDetailView({super.key, required this.ramo});
+  final bool embeddedInDesktop;
+  final VoidCallback? onBack;
+
+  const RamoDetailView({
+    super.key,
+    required this.ramo,
+    this.embeddedInDesktop = false,
+    this.onBack,
+  });
 
   @override
   ConsumerState<RamoDetailView> createState() => _RamoDetailViewState();
@@ -28,6 +37,11 @@ class _RamoDetailViewState extends ConsumerState<RamoDetailView> {
   Widget build(BuildContext context) {
     final categorias = ref.watch(categoriaProvider(widget.ramo.id!));
     widget.ramo.categorias = categorias;
+
+    if (widget.embeddedInDesktop) {
+      return _buildDesktopView(context, categorias);
+    }
+
     final scheme = Theme.of(context).colorScheme;
 
     return DefaultTabController(
@@ -36,6 +50,7 @@ class _RamoDetailViewState extends ConsumerState<RamoDetailView> {
         backgroundColor: scheme.surface,
         appBar: AppBar(
           backgroundColor: scheme.surface,
+          surfaceTintColor: Colors.transparent,
           title: Row(
             children: [
               if (widget.ramo.color != null) ...[
@@ -85,6 +100,201 @@ class _RamoDetailViewState extends ConsumerState<RamoDetailView> {
     );
   }
 
+  Widget _buildDesktopView(
+    BuildContext context,
+    List<CategoriaEvaluacion> categorias,
+  ) {
+    final glass = DesktopGlassPalette.of(context);
+    final tokens = context.visualTokens;
+    final notaActual = widget.ramo.calcularNotaActual();
+    final ramoColor =
+        widget.ramo.color != null ? Color(widget.ramo.color!) : glass.accent;
+
+    double evaluado = 0.0;
+    bool hasAnyGrade = false;
+    for (final c in categorias) {
+      final prom = c.calcularPromedio();
+      if (prom != null) {
+        evaluado += c.porcentajeTotal;
+        hasAnyGrade = true;
+      }
+    }
+    final evaluadoClamped = evaluado.clamp(0.0, 100.0);
+    Color notaColor = notaActual >= widget.ramo.notaAprobacion
+        ? tokens.passingColor
+        : tokens.failingColor;
+    if (!hasAnyGrade && notaActual == 0.0) notaColor = tokens.neutralColor;
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(26, 18, 26, 10),
+          child: AtmosphericHeroBanner(
+            tintColor: ramoColor,
+            eyebrow:
+                '${widget.ramo.tipoPromedio} · Aprobación ${widget.ramo.notaAprobacion}',
+            title: widget.ramo.nombre,
+            subtitle: '${categorias.length} categoría(s) · ${evaluadoClamped.toStringAsFixed(0)}% evaluado',
+            icon: Icons.calculate_rounded,
+            actions: [
+              if (widget.onBack != null)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: glass.textPrimary,
+                    side: BorderSide(color: glass.glassBorder),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                  onPressed: widget.onBack,
+                  icon: const Icon(Icons.arrow_back_rounded, size: 17),
+                  label: const Text('Volver'),
+                ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: glass.accent,
+                  foregroundColor: glass.onAccent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                onPressed: () {
+                  showDialog(
+                    context: context,
+                    builder: (_) => AddCategoriaDialog(ramoId: widget.ramo.id!),
+                  );
+                },
+                icon: const Icon(Icons.create_new_folder_rounded, size: 17),
+                label: const Text('Añadir Categoría',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ],
+            trailing: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+              decoration: BoxDecoration(
+                color: glass.windowBg.withValues(alpha: glass.isDark ? 0.55 : 0.65),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: notaColor.withValues(alpha: 0.45)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'NOTA ACTUAL',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.0,
+                      color: glass.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    notaActual.toStringAsFixed(2),
+                    style: TextStyle(
+                      fontSize: 32,
+                      fontWeight: FontWeight.w800,
+                      color: notaColor,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: 110,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: LinearProgressIndicator(
+                        value: evaluadoClamped / 100.0,
+                        minHeight: 5,
+                        backgroundColor: glass.glassBorder,
+                        color: glass.accent,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final twoColumn = constraints.maxWidth >= 820;
+              if (!twoColumn) {
+                return DefaultTabController(
+                  length: 2,
+                  child: Column(
+                    children: [
+                      const ExpressivePillTabBar(
+                        labels: ['Notas', 'Fechas'],
+                        icons: [
+                          Icons.calculate_rounded,
+                          Icons.calendar_month_rounded,
+                        ],
+                      ),
+                      Expanded(
+                        child: TabBarView(
+                          children: [
+                            _buildNotasTab(context, categorias, showHero: false),
+                            _buildFechasTab(context, categorias),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(26, 6, 26, 16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 62,
+                      child: _buildNotasTab(context, categorias, showHero: false, desktopPadding: true),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      flex: 38,
+                      child: GlassPanel(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.calendar_month_rounded, size: 18, color: glass.accent),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'Calendario de Fechas',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      color: glass.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Divider(height: 1, color: glass.glassBorder),
+                            Expanded(
+                              child: _buildFechasTab(context, categorias),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
   Future<bool> _confirmDelete(
     BuildContext context, {
     required String title,
@@ -110,7 +320,12 @@ class _RamoDetailViewState extends ConsumerState<RamoDetailView> {
     return res == true;
   }
 
-  Widget _buildNotasTab(BuildContext context, List<CategoriaEvaluacion> categorias) {
+  Widget _buildNotasTab(
+    BuildContext context,
+    List<CategoriaEvaluacion> categorias, {
+    bool showHero = true,
+    bool desktopPadding = false,
+  }) {
     final notaActual = widget.ramo.calcularNotaActual();
     final scheme = Theme.of(context).colorScheme;
     final tokens = context.visualTokens;
@@ -141,82 +356,83 @@ class _RamoDetailViewState extends ConsumerState<RamoDetailView> {
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.easeOutCubic,
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-            decoration: BoxDecoration(
-              color: heroTint,
-              borderRadius: BorderRadius.circular((tokens.cardRadius + 6).clamp(16.0, 28.0)),
-              border: Border.all(
-                color: notaColor.withValues(alpha: 0.55),
-                width: 1.8,
+        if (showHero)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+              decoration: BoxDecoration(
+                color: heroTint,
+                borderRadius: BorderRadius.circular((tokens.cardRadius + 6).clamp(16.0, 28.0)),
+                border: Border.all(
+                  color: notaColor.withValues(alpha: 0.55),
+                  width: 1.8,
+                ),
+              ),
+              child: Column(
+                children: [
+                  Text(
+                    'NOTA ACTUAL',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.0,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    notaActual.toStringAsFixed(2),
+                    style: TextStyle(
+                      color: notaColor,
+                      fontSize: 38,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      height: 1.1,
+                    ),
+                  ),
+                  if (categorias.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(AppTheme.radiusFull),
+                            child: LinearProgressIndicator(
+                              value: evaluadoClamped / 100.0,
+                              minHeight: 5,
+                              backgroundColor: scheme.surfaceContainerHighest.withValues(alpha: 0.75),
+                              color: tokens.accentColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: tokens.accentContainer,
+                            borderRadius: BorderRadius.circular(AppTheme.radiusFull),
+                          ),
+                          child: Text(
+                            '${evaluadoClamped.toStringAsFixed(0)}% evaluado',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.onAccentContainer,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
               ),
             ),
-            child: Column(
-              children: [
-                Text(
-                  'NOTA ACTUAL',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.0,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  notaActual.toStringAsFixed(2),
-                  style: TextStyle(
-                    color: notaColor,
-                    fontSize: 38,
-                    fontWeight: FontWeight.w800,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                    height: 1.1,
-                  ),
-                ),
-                if (categorias.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(AppTheme.radiusFull),
-                          child: LinearProgressIndicator(
-                            value: evaluadoClamped / 100.0,
-                            minHeight: 5,
-                            backgroundColor: scheme.surfaceContainerHighest.withValues(alpha: 0.75),
-                            color: tokens.accentColor,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: tokens.accentContainer,
-                          borderRadius: BorderRadius.circular(AppTheme.radiusFull),
-                        ),
-                        child: Text(
-                          '${evaluadoClamped.toStringAsFixed(0)}% evaluado',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: tokens.onAccentContainer,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
           ),
-        ),
         Expanded(
           child: categorias.isEmpty
               ? Center(
@@ -229,7 +445,9 @@ class _RamoDetailViewState extends ConsumerState<RamoDetailView> {
                   ),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                  padding: desktopPadding
+                      ? const EdgeInsets.fromLTRB(0, 0, 4, 24)
+                      : const EdgeInsets.fromLTRB(16, 8, 16, 96),
                   itemCount: categorias.length,
                   itemBuilder: (context, index) {
                     final cat = categorias[index];

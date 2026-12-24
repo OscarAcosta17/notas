@@ -8,6 +8,27 @@ Aplicación multiplataforma (**Android** y **Windows PC**), *local-first* y sin 
 
 Encuentra a continuación el historial de versiones de la aplicación y sus instaladores oficiales para **Android (.apk)** y **Windows PC (.exe instalador / .zip portable)**.
 
+### [v1.4.0] - Escritorio Windows Glass, Android Más Limpio y Actualizador Windows Reparado
+**Fecha**: Diciembre 2026
+
+**📦 Enlace de Descarga:** [NotasApp-v1.4.0.apk](https://github.com/OscarAcosta17/notas/releases/download/v1.4.0/NotasApp-v1.4.0.apk) · [NotasApp-Setup-v1.4.0.exe](https://github.com/OscarAcosta17/notas/releases/download/v1.4.0/NotasApp-Setup-v1.4.0.exe) · [NotasApp-Windows-v1.4.0.zip](https://github.com/OscarAcosta17/notas/releases/download/v1.4.0/NotasApp-Windows-v1.4.0.zip)
+
+#### ✨ Novedades y Mejoras:
+* **🖥️ Nuevo Diseño de Escritorio Glass para Windows:**
+  * Interfaz pensada para pantallas de escritorio con **barra superior compacta** (navegación Atrás/Adelante, buscador `Ctrl+K`, estado de sincronización y cambio rápido de tema), **barra lateral fija** con acceso directo a tus ramos del semestre, **cabecera atmosférica** adaptada al color del curso y **barra de estado inferior** con tu próxima evaluación.
+  * **Horario Semanal Completo (Lunes a Viernes × bloques USM)** con creación y edición directa desde cada celda, además de **Agenda**, **Aula USM** y **Configuración** en vista dividida de 2 paneles.
+  * **Atajos de teclado:** `Ctrl+1..5` para cambiar de sección, `Ctrl+N` para crear ramo o bloque, `Ctrl+K`/`Ctrl+F` para buscar y `Esc` para volver.
+  * **Ventana nativa Windows 11:** apertura centrada con dimensiones cómodas, esquinas redondeadas y barra de título sincronizada con el modo claro/oscuro.
+* **📱 Android Más Limpio y Coherente:**
+  * Nueva barra de búsqueda en píldora en **Ramos** con accesos rápidos para alternar vista lista/cuadrícula y densidad compacta, contador de ramos en la cabecera y mayor armonía visual entre **Ramos**, **Detalle**, **Horario**, **Agenda** y **Aula USM**.
+* **🔄 Sistema de Actualizaciones de Windows Rehecho:**
+  * Detecta automáticamente si usas la versión **instalable (`.exe`)** o **portable (`.zip`)** y descarga el paquete correspondiente desde GitHub Releases.
+  * Instalación más confiable con soporte para rutas con espacios o acentos, espera de liberación de archivos en uso, reintentos automáticos en modo portable, registro de diagnóstico y apertura asistida si se requiere intervención manual.
+* **⚡ Arranque y Fluidez Mejorados:**
+  * Carga inicial más rápida al diferir tareas secundarias después del primer cuadro, eliminación de recargas innecesarias al cambiar de pestaña y mejor aislamiento de renderizado.
+
+---
+
 ### [v1.3.2] - Optimización General, Precisión Matemática y Mejoras de Estabilidad
 **Fecha**: Noviembre 2026
 

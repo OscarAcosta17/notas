@@ -15,6 +15,7 @@ import 'package:notas/services/bug_report_service.dart';
 import 'package:notas/services/cloud_sync_service.dart';
 import 'package:notas/services/updater_service.dart';
 import 'package:notas/theme/app_theme.dart';
+import 'package:notas/theme/desktop_glass.dart';
 import 'package:notas/viewmodels/categoria_provider.dart';
 import 'package:notas/viewmodels/ramo_provider.dart';
 import 'package:notas/viewmodels/semestre_provider.dart';
@@ -1023,7 +1024,7 @@ void main() {
             type: 'assign',
             url: 'https://aula.usm.cl/mod/assign/view.php?id=2',
             dueTimestamp:
-                DateTime(2026, 12, 15, 23, 59).millisecondsSinceEpoch ~/ 1000,
+                DateTime.now().add(const Duration(days: 10)).millisecondsSinceEpoch ~/ 1000,
           ),
         ],
       );
@@ -1074,6 +1075,71 @@ void main() {
       status = CloudSyncService.driveStatusNotifier.value;
       expect(status.state, DriveSyncState.synced);
       expect(status.isExpired, isFalse);
+    });
+
+    testWidgets('DesktopShell renders Limusic-inspired sidebar, quick subject list, weekly schedule, and split settings',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({'isDarkMode': true});
+      DesktopLayout.forceDesktopShellForTest = true;
+      addTearDown(() => DesktopLayout.forceDesktopShellForTest = null);
+
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final semestres = [Semestre(id: 1, nombre: '2026-2')];
+      final ramos = [
+        Ramo(
+          id: 10,
+          idSemestre: 1,
+          nombre: 'Estructuras de Datos',
+          tipoPromedio: 'Aritmético',
+          tieneGlobal: false,
+          reemplazaPeorNota: false,
+          notaAprobacion: 55.0,
+          color: 0xFF2563EB,
+        ),
+      ];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            semestreProvider.overrideWith(() => _FakeSemestreNotifier(semestres)),
+            ramoProvider(1).overrideWith(() => _FakeRamoNotifier(ramos)),
+          ],
+          child: const NotasApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Sidebar + hero + quick subject list
+      expect(find.text('NotasApp'), findsOneWidget);
+      expect(find.text('RAMOS DEL SEMESTRE'), findsOneWidget);
+      expect(find.text('Estructuras de Datos'), findsWidgets);
+      expect(find.text('Buscar ramos (Ctrl+K)'), findsOneWidget);
+
+      // Weekly schedule grid
+      await tester.tap(find.text('Horario'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('BLOQUE'), findsOneWidget);
+      expect(find.text('Lunes'), findsOneWidget);
+      expect(find.text('Viernes'), findsOneWidget);
+      expect(find.text('1 - 2'), findsOneWidget);
+
+      // Agenda 2-column desktop view
+      await tester.tap(find.text('Agenda'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Agenda de Evaluaciones'), findsWidgets);
+      expect(find.text('Próximas Entregas'), findsOneWidget);
+
+      // Split-pane Settings view
+      await tester.tap(find.text('Configuración'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Apariencia'), findsWidgets);
+      expect(find.text('Datos y Respaldo'), findsOneWidget);
     });
   });
 }
