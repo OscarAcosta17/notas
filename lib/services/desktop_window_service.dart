@@ -96,4 +96,35 @@ class DesktopWindowService {
       return false;
     }
   }
+
+  /// Launches a Windows process completely detached from the Flutter process
+  /// with `SW_HIDE` via Win32 `ShellExecuteExW`, avoiding the console-abort
+  /// issue of Dart's `ProcessStartMode.detached` with PowerShell.
+  static Future<bool> launchDetachedHiddenProcess({
+    required String executable,
+    required String arguments,
+    String? workingDirectory,
+  }) async {
+    if (!Platform.isWindows ||
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return false;
+    }
+
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'launchDetachedProcess',
+        <String, Object>{
+          'executable': executable,
+          'arguments': arguments,
+          if (workingDirectory != null && workingDirectory.isNotEmpty)
+            'workingDirectory': workingDirectory,
+        },
+      );
+      return ok == true;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
 }

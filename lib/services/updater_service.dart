@@ -12,6 +12,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../theme/app_theme.dart';
 import '../theme/expressive_widgets.dart';
 import 'app_cache_service.dart';
+import 'desktop_window_service.dart';
 import 'notification_service.dart';
 
 enum WindowsUpdatePackageKind { installerExe, portableZip }
@@ -101,6 +102,87 @@ class UpdaterService {
 
   static String _psQuote(String value) => value.replaceAll("'", "''");
 
+  /// Encodes [text] as UTF-16LE with BOM so Windows Script Host (`wscript.exe`)
+  /// handles accented Windows user profile paths reliably.
+  static List<int> encodeUtf16LeWithBom(String text) {
+    final out = <int>[0xFF, 0xFE];
+    for (final unit in text.codeUnits) {
+      out.add(unit & 0xFF);
+      out.add((unit >> 8) & 0xFF);
+    }
+    return out;
+  }
+
+  /// Builds a silent VBScript wrapper that launches PowerShell via
+  /// `WScript.Shell.Run ..., 0, False`, surviving Dart `exit(0)` cleanly
+  /// without flashing a console window.
+  static String buildWindowsVbsLauncher({
+    required String powerShellExePath,
+    required String scriptPath,
+  }) {
+    String vbsEscape(String s) => s.replaceAll('"', '""');
+    final cmd =
+        '""${vbsEscape(powerShellExePath)}"" -NoProfile -ExecutionPolicy Bypass -File ""${vbsEscape(scriptPath)}""';
+    return 'Dim sh\r\n'
+        'Set sh = CreateObject("WScript.Shell")\r\n'
+        'sh.Run "$cmd", 0, False\r\n';
+  }
+
+  /// Launches a detached Windows PowerShell update script that survives parent
+  /// `exit(0)`. Prefers native Win32 `ShellExecuteExW(..., SW_HIDE)` and falls
+  /// back to `wscript.exe //B //Nologo <vbs>` when the native channel is unavailable
+  /// (e.g. older runners or standalone Dart processes).
+  static Future<void> launchDetachedPowerShellScript({
+    required File psFile,
+    required File vbsFile,
+    bool preferNativeChannel = true,
+  }) async {
+    final sysRoot = Platform.environment['SystemRoot'] ?? r'C:\Windows';
+    final psCandidate = p.join(
+      sysRoot,
+      'System32',
+      'WindowsPowerShell',
+      'v1.0',
+      'powershell.exe',
+    );
+    final wscriptCandidate = p.join(sysRoot, 'System32', 'wscript.exe');
+    final psExe = File(psCandidate).existsSync() ? psCandidate : 'powershell.exe';
+    final wscriptExe =
+        File(wscriptCandidate).existsSync() ? wscriptCandidate : 'wscript.exe';
+
+    final vbsContent = buildWindowsVbsLauncher(
+      powerShellExePath: psExe,
+      scriptPath: psFile.path,
+    );
+    await vbsFile.writeAsBytes(
+      encodeUtf16LeWithBom(vbsContent),
+      flush: true,
+    );
+
+    if (preferNativeChannel) {
+      final launchedNative =
+          await DesktopWindowService.launchDetachedHiddenProcess(
+        executable: psExe,
+        arguments: '-NoProfile -ExecutionPolicy Bypass -File "${psFile.path}"',
+        workingDirectory: psFile.parent.path,
+      );
+      if (launchedNative) {
+        try {
+          if (await vbsFile.exists()) {
+            await vbsFile.delete();
+          }
+        } catch (_) {}
+        return;
+      }
+    }
+
+    await Process.start(
+      wscriptExe,
+      ['//B', '//Nologo', vbsFile.path],
+      mode: ProcessStartMode.detached,
+    );
+  }
+
   /// Detects whether NotasApp was installed via Inno Setup (presence of unins*.exe).
   static bool isInnoSetupInstallation(String appDir) {
     try {
@@ -169,6 +251,7 @@ class UpdaterService {
     required String innoLogPath,
     required bool isExeInstaller,
     required bool needsElevation,
+    String? vbsLauncherPath,
   }) {
     return '''
 \$ErrorActionPreference = 'Stop'
@@ -179,6 +262,7 @@ class UpdaterService {
 \$extractDir = '${_psQuote(extractDir)}'
 \$logPath = '${_psQuote(logPath)}'
 \$innoLogPath = '${_psQuote(innoLogPath)}'
+\$vbsPath = '${_psQuote(vbsLauncherPath ?? '')}'
 \$isExe = ${isExeInstaller ? r'$true' : r'$false'}
 \$needsElevation = ${needsElevation ? r'$true' : r'$false'}
 
@@ -246,7 +330,12 @@ try {
   }
 
   Unblock-File -LiteralPath \$packagePath -ErrorAction SilentlyContinue
-  Wait-Process -Id \$currentPid -Timeout 20 -ErrorAction SilentlyContinue
+  Wait-Process -Id \$currentPid -Timeout 25 -ErrorAction SilentlyContinue
+  if (Get-Process -Id \$currentPid -ErrorAction SilentlyContinue) {
+    Write-UpdateLog "PID \$currentPid aún activo tras esperar; forzando cierre."
+    Stop-Process -Id \$currentPid -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 350
+  }
   Start-Sleep -Milliseconds 400
   Wait-FilesUnlocked -DirPath \$appDir -MaxSeconds 15
 
@@ -263,11 +352,12 @@ try {
       "/DIR=`"\$appDir`"",
       "/LOG=`"\$innoLogPath`""
     )
-    Write-UpdateLog ("Ejecutando instalador Inno Setup: " + (\$innoArgs -join ' '))
+    \$innoArgsLine = (\$innoArgs -join ' ')
+    Write-UpdateLog ("Ejecutando instalador Inno Setup: " + \$innoArgsLine)
     if (\$needsElevation) {
-      \$proc = Start-Process -FilePath \$packagePath -ArgumentList \$innoArgs -Verb RunAs -Wait -PassThru
+      \$proc = Start-Process -FilePath \$packagePath -ArgumentList \$innoArgsLine -Verb RunAs -Wait -PassThru
     } else {
-      \$proc = Start-Process -FilePath \$packagePath -ArgumentList \$innoArgs -Wait -PassThru
+      \$proc = Start-Process -FilePath \$packagePath -ArgumentList \$innoArgsLine -Wait -PassThru
     }
     Write-UpdateLog "ExitCode instalador: \$(\$proc.ExitCode)"
 
@@ -332,6 +422,9 @@ try {
     }
   } catch {}
 } finally {
+  if (\$vbsPath -and (Test-Path -LiteralPath \$vbsPath)) {
+    Remove-Item -LiteralPath \$vbsPath -Force -ErrorAction SilentlyContinue
+  }
   Remove-Item -LiteralPath \$MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
 }
 ''';
@@ -1312,6 +1405,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
     final needsElevation = isExeInstaller && !UpdaterService.isDirectoryWritable(appDir);
     final tempDir = await AppCacheService.getCacheDirectory();
     final psFile = File(p.join(tempDir.path, 'notas_auto_update_$pid.ps1'));
+    final vbsFile = File(p.join(tempDir.path, 'notas_launch_update_$pid.vbs'));
     final extractDir = p.join(tempDir.path, 'notas_update_extract_$pid');
     final logPath = p.join(tempDir.path, 'windows_update.log');
     final innoLogPath = p.join(tempDir.path, 'inno_setup_update.log');
@@ -1326,6 +1420,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
       innoLogPath: innoLogPath,
       isExeInstaller: isExeInstaller,
       needsElevation: needsElevation,
+      vbsLauncherPath: vbsFile.path,
     );
 
     // Write UTF-8 with BOM so Windows PowerShell 5.1 parses accented paths correctly.
@@ -1342,19 +1437,9 @@ class _UpdateScreenState extends State<UpdateScreen> {
       });
     }
 
-    await Process.start(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-WindowStyle',
-        'Hidden',
-        '-File',
-        psFile.path,
-      ],
-      mode: ProcessStartMode.detached,
+    await UpdaterService.launchDetachedPowerShellScript(
+      psFile: psFile,
+      vbsFile: vbsFile,
     );
 
     await Future<void>.delayed(const Duration(milliseconds: 350));

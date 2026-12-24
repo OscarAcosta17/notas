@@ -1,6 +1,7 @@
 #include "flutter_window.h"
 
 #include <flutter/standard_method_codec.h>
+#include <shellapi.h>
 
 #include <cstdint>
 #include <optional>
@@ -30,6 +31,35 @@ bool TryGetInt64(const flutter::EncodableMap& map,
   }
   if (const auto* val64 = std::get_if<int64_t>(&it->second)) {
     *out_value = *val64;
+    return true;
+  }
+  return false;
+}
+
+std::wstring Utf8ToWide(const std::string& utf8) {
+  if (utf8.empty()) {
+    return L"";
+  }
+  const int needed = MultiByteToWideChar(
+      CP_UTF8, 0, utf8.c_str(), static_cast<int>(utf8.size()), nullptr, 0);
+  if (needed <= 0) {
+    return L"";
+  }
+  std::wstring wide(needed, L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), static_cast<int>(utf8.size()),
+                      &wide[0], needed);
+  return wide;
+}
+
+bool TryGetString(const flutter::EncodableMap& map,
+                  const char* key,
+                  std::string* out_value) {
+  const auto it = map.find(flutter::EncodableValue(key));
+  if (it == map.end()) {
+    return false;
+  }
+  if (const auto* val = std::get_if<std::string>(&it->second)) {
+    *out_value = *val;
     return true;
   }
   return false;
@@ -101,6 +131,49 @@ bool FlutterWindow::OnCreate() {
                               &wide_path[0], needed);
           const bool ok = SetWindowIconFromFile(wide_path);
           result->Success(flutter::EncodableValue(ok));
+          return;
+        }
+
+        if (call.method_name() == "launchDetachedProcess") {
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          if (!args) {
+            result->Error("INVALID_ARGS", "Expected map arguments");
+            return;
+          }
+          std::string executable;
+          if (!TryGetString(*args, "executable", &executable) ||
+              executable.empty()) {
+            result->Error("INVALID_ARGS", "Missing executable");
+            return;
+          }
+          std::string arguments;
+          std::string working_dir;
+          TryGetString(*args, "arguments", &arguments);
+          TryGetString(*args, "workingDirectory", &working_dir);
+
+          const std::wstring wide_exe = Utf8ToWide(executable);
+          const std::wstring wide_args = Utf8ToWide(arguments);
+          const std::wstring wide_dir = Utf8ToWide(working_dir);
+          if (wide_exe.empty()) {
+            result->Success(flutter::EncodableValue(false));
+            return;
+          }
+
+          SHELLEXECUTEINFOW sei = {};
+          sei.cbSize = sizeof(sei);
+          sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;
+          sei.lpVerb = L"open";
+          sei.lpFile = wide_exe.c_str();
+          sei.lpParameters = wide_args.empty() ? nullptr : wide_args.c_str();
+          sei.lpDirectory = wide_dir.empty() ? nullptr : wide_dir.c_str();
+          sei.nShow = SW_HIDE;
+
+          const BOOL launched = ::ShellExecuteExW(&sei);
+          if (sei.hProcess != nullptr) {
+            ::CloseHandle(sei.hProcess);
+          }
+          result->Success(flutter::EncodableValue(launched == TRUE));
           return;
         }
 

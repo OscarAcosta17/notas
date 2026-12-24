@@ -672,12 +672,25 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Google Drive — Nube Unificada'), findsOneWidget);
-      expect(find.text('Conectar Google'), findsOneWidget);
+      expect(find.text('Carpeta: NotasApp'), findsOneWidget);
+      expect(find.text('Conectar con Google'), findsOneWidget);
       expect(find.text('Sincronizar Ahora'), findsOneWidget);
       expect(find.text('Restaurar y Copias'), findsOneWidget);
       expect(find.text('Incluir archivos de Aula USM en Drive'), findsOneWidget);
+      expect(find.textContaining('Client ID'), findsNothing);
+      expect(find.textContaining('Client Secret'), findsNothing);
 
-      final advFinder = find.text('Opciones avanzadas y respaldo local');
+      // Opening the connect dialog must only show Google sign-in + Drive folder name.
+      await tester.tap(find.text('Conectar con Google'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nombre de la carpeta en Google Drive'), findsOneWidget);
+      expect(find.textContaining('Client ID'), findsNothing);
+      expect(find.textContaining('Client Secret'), findsNothing);
+      expect(find.textContaining('ogd'), findsNothing);
+      await tester.tap(find.text('Cerrar'));
+      await tester.pumpAndSettle();
+
+      final advFinder = find.text('Respaldo local y mantenimiento');
       await tester.scrollUntilVisible(
         advFinder,
         200,
@@ -687,7 +700,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
-        find.text('GitHub Gist Privado'),
+        find.text('Carpeta Sincronizada (Drive / OneDrive)'),
         200,
         scrollable: find.byType(Scrollable),
       );
@@ -695,7 +708,6 @@ void main() {
       expect(find.text('Exportar Base SQLite (.db)'), findsOneWidget);
       expect(find.text('Importar Datos (.json o .db)'), findsOneWidget);
       expect(find.text('Carpeta Sincronizada (Drive / OneDrive)'), findsOneWidget);
-      expect(find.text('GitHub Gist Privado'), findsOneWidget);
     });
 
     test('BugReportService records error logs and builds GitHub issue Markdown and URI',

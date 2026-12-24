@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -84,6 +85,8 @@ class CloudSyncConfig {
   final String? googleDriveClientSecret;
   final String? googleDriveTokenUrl;
   final String? googleDriveUserEmail;
+  final String googleDriveFolderName;
+  final String? googleDriveAuthMode;
   final bool syncAulaFiles;
   final bool autoSyncEnabled;
   final String? lastSyncIso;
@@ -99,6 +102,8 @@ class CloudSyncConfig {
     this.googleDriveClientSecret,
     this.googleDriveTokenUrl,
     this.googleDriveUserEmail,
+    this.googleDriveFolderName = CloudSyncService.driveVaultName,
+    this.googleDriveAuthMode,
     this.syncAulaFiles = true,
     this.autoSyncEnabled = false,
     this.lastSyncIso,
@@ -107,7 +112,9 @@ class CloudSyncConfig {
   bool get hasFolder => folderPath != null && folderPath!.trim().isNotEmpty;
   bool get hasGistAuth => githubToken != null && githubToken!.trim().isNotEmpty;
   bool get hasGoogleDriveAuth =>
-      googleDriveRefreshToken != null && googleDriveRefreshToken!.trim().isNotEmpty;
+      (googleDriveRefreshToken != null &&
+          googleDriveRefreshToken!.trim().isNotEmpty) ||
+      googleDriveAuthMode == 'android_play_services';
 }
 
 /// Obsidian-style multi-device synchronization service.
@@ -146,11 +153,16 @@ class CloudSyncService {
   static const _gdriveClientSecretKey = 'sync_gdrive_client_secret';
   static const _gdriveTokenUrlKey = 'sync_gdrive_token_url';
   static const _gdriveUserEmailKey = 'sync_gdrive_user_email';
+  static const _gdriveVaultNameKey = 'sync_gdrive_vault_name';
+  static const _gdriveAuthModeKey = 'sync_gdrive_auth_mode';
   static const _syncAulaFilesKey = 'sync_gdrive_include_aula';
   static const _gdriveTokenExpiredKey = 'sync_gdrive_token_expired';
   static const _gdriveLastErrorKey = 'sync_gdrive_last_error';
   static const _autoSyncKey = 'sync_auto_enabled';
   static const _lastSyncKey = 'sync_last_time';
+
+  static const MethodChannel _androidDriveAuthChannel =
+      MethodChannel('com.example.notas/google_drive_auth');
 
   static final ValueNotifier<DriveSyncStatus> driveStatusNotifier =
       ValueNotifier<DriveSyncStatus>(const DriveSyncStatus());
@@ -237,6 +249,7 @@ class CloudSyncService {
     'gridCrossAxisCount',
     'tertiaryColor',
     'last_semester_id',
+    'sync_gdrive_vault_name',
     ...aula_settings.SettingsService.syncedPrefKeys,
   ];
 
@@ -295,10 +308,49 @@ class CloudSyncService {
       googleDriveClientSecret: clientSecret,
       googleDriveTokenUrl: prefs.getString(_gdriveTokenUrlKey),
       googleDriveUserEmail: prefs.getString(_gdriveUserEmailKey),
+      googleDriveFolderName: sanitizeDriveFolderName(
+        prefs.getString(_gdriveVaultNameKey) ?? driveVaultName,
+      ),
+      googleDriveAuthMode: prefs.getString(_gdriveAuthModeKey),
       syncAulaFiles: prefs.getBool(_syncAulaFilesKey) ?? true,
       autoSyncEnabled: prefs.getBool(_autoSyncKey) ?? false,
       lastSyncIso: prefs.getString(_lastSyncKey),
     );
+  }
+
+  /// Normalizes a user-chosen Google Drive folder name so it is valid on both
+  /// Google Drive and local filesystems without path separators or control chars.
+  static String sanitizeDriveFolderName(String raw) {
+    final cleaned = raw
+        .replaceAll(RegExp(r'[/\\:*?"<>|\x00-\x1F]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return cleaned.isEmpty ? driveVaultName : cleaned;
+  }
+
+  static Future<String> getDriveFolderName() async {
+    final prefs = await SharedPreferences.getInstance();
+    return sanitizeDriveFolderName(
+      prefs.getString(_gdriveVaultNameKey) ?? driveVaultName,
+    );
+  }
+
+  /// Updates the Google Drive root folder name and clears cached Drive folder
+  /// and bundle IDs when the name changes so the next sync uses the new folder.
+  static Future<String> setDriveFolderName(String rawName) async {
+    final prefs = await SharedPreferences.getInstance();
+    final previous = sanitizeDriveFolderName(
+      prefs.getString(_gdriveVaultNameKey) ?? driveVaultName,
+    );
+    final sanitized = sanitizeDriveFolderName(rawName);
+    await prefs.setString(_gdriveVaultNameKey, sanitized);
+    if (previous != sanitized) {
+      await prefs.remove(_gdriveFolderIdKey);
+      await prefs.remove(_gdriveBackupsFolderIdKey);
+      await prefs.remove(_gdriveAulaFolderIdKey);
+      await prefs.remove(_gdriveFileIdKey);
+    }
+    return sanitized;
   }
 
   static Future<bool> getSyncAulaFilesEnabled() async {
@@ -691,15 +743,6 @@ class CloudSyncService {
   static Future<String> refreshGoogleDriveAccessToken([
     String? customRefreshToken,
   ]) async {
-    final config = await getConfig();
-    final refreshToken =
-        (customRefreshToken ?? config.googleDriveRefreshToken)?.trim() ?? '';
-    if (refreshToken.isEmpty) {
-      throw Exception(
-        'Configura primero tu Refresh Token de Google Drive (desde ogd.richardxiong.com).',
-      );
-    }
-
     if (customRefreshToken == null &&
         _cachedDriveAccessToken != null &&
         DateTime.now().millisecondsSinceEpoch <
@@ -707,26 +750,72 @@ class CloudSyncService {
       return _cachedDriveAccessToken!;
     }
 
-    final clientId = config.googleDriveClientId?.trim() ?? '';
-    final clientSecret = config.googleDriveClientSecret?.trim() ?? '';
-    final hasCustomClient = clientId.isNotEmpty && clientSecret.isNotEmpty;
+    final prefs = await SharedPreferences.getInstance();
+    final authMode = prefs.getString(_gdriveAuthModeKey);
+    if (Platform.isAndroid &&
+        customRefreshToken == null &&
+        authMode == 'android_play_services') {
+      try {
+        final result = await _androidDriveAuthChannel
+            .invokeMapMethod<String, dynamic>('silentAuthorizeDrive');
+        final token = result?['accessToken']?.toString() ?? '';
+        if (token.isNotEmpty) {
+          _cachedDriveAccessToken = token;
+          _cachedDriveTokenExpiresAtMs =
+              DateTime.now().millisecondsSinceEpoch + (55 * 60 * 1000);
+          return token;
+        }
+        const msg =
+            'Tu sesión de Google Drive requiere volver a conectar tu cuenta.';
+        await markDriveTokenExpired(msg);
+        throw const GoogleDriveTokenExpiredException(msg);
+      } on GoogleDriveTokenExpiredException {
+        rethrow;
+      } catch (e) {
+        final msg =
+            'Tu sesión de Google Drive expiró (${e.toString().replaceFirst('Exception: ', '')}). Vuelve a conectar tu cuenta.';
+        await markDriveTokenExpired(msg);
+        throw GoogleDriveTokenExpiredException(msg);
+      }
+    }
+
+    final config = await getConfig();
+    final refreshToken =
+        (customRefreshToken ?? config.googleDriveRefreshToken)?.trim() ?? '';
+    if (refreshToken.isEmpty) {
+      throw Exception(
+        'Conecta primero tu cuenta de Google en Datos y Almacenamiento.',
+      );
+    }
+
+    final clientId = (config.googleDriveClientId?.trim().isNotEmpty == true)
+        ? config.googleDriveClientId!.trim()
+        : defaultGoogleOAuthClientId.trim();
+    final clientSecret =
+        (config.googleDriveClientSecret?.trim().isNotEmpty == true)
+            ? config.googleDriveClientSecret!.trim()
+            : defaultGoogleOAuthClientSecret.trim();
+    final hasOAuthClient = clientId.isNotEmpty;
 
     final client = http.Client();
     try {
       final http.Response res;
-      if (hasCustomClient) {
+      if (hasOAuthClient) {
+        final body = <String, String>{
+          'client_id': clientId,
+          'grant_type': 'refresh_token',
+          'refresh_token': refreshToken,
+        };
+        if (clientSecret.isNotEmpty) {
+          body['client_secret'] = clientSecret;
+        }
         res = await client
             .post(
               Uri.parse('https://oauth2.googleapis.com/token'),
               headers: {
                 'Content-Type': 'application/x-www-form-urlencoded',
               },
-              body: {
-                'client_id': clientId,
-                'client_secret': clientSecret,
-                'grant_type': 'refresh_token',
-                'refresh_token': refreshToken,
-              },
+              body: body,
             )
             .timeout(const Duration(seconds: 20));
       } else {
@@ -757,7 +846,7 @@ class CloudSyncService {
             bodyLower.contains('revoked') ||
             bodyLower.contains('token');
         final msg =
-            'El token de Google Drive expiró o fue revocado (HTTP ${res.statusCode}). Vuelve a iniciar sesión en $ogdAuthPortalUrl y pega el nuevo Refresh Token.';
+            'Tu sesión de Google Drive expiró o fue revocada. Presiona "Conectar con Google" para elegir tu cuenta nuevamente.';
         await markDriveTokenExpired(msg);
         if (isRevokedOrExpired) {
           throw GoogleDriveTokenExpiredException(msg);
@@ -792,6 +881,7 @@ class CloudSyncService {
     bool verify = false,
   }) async {
     final prefs = await SharedPreferences.getInstance();
+    final vaultName = await getDriveFolderName();
     final cachedId = prefs.getString(_gdriveFolderIdKey);
     if (!verify && cachedId != null && cachedId.trim().isNotEmpty) {
       return cachedId.trim();
@@ -799,39 +889,50 @@ class CloudSyncService {
 
     final client = http.Client();
     try {
-      final escapedVault = _escapeDriveQuery(driveVaultName);
-      final query =
-          "mimeType='application/vnd.google-apps.folder' and trashed=false and "
-          "properties has { key='obsidian' and value='vault' } and "
-          "properties has { key='vault' and value='$escapedVault' }";
+      final escapedVault = _escapeDriveQuery(vaultName);
 
-      final searchUri = Uri.https('www.googleapis.com', '/drive/v3/files', {
-        'q': query,
-        'fields': 'files(id,name)',
-        'pageSize': '10',
-      });
-
-      final searchRes = await client
-          .get(
-            searchUri,
-            headers: {'Authorization': 'Bearer $accessToken'},
-          )
-          .timeout(const Duration(seconds: 20));
-
-      if (searchRes.statusCode >= 200 && searchRes.statusCode < 300) {
-        final decoded =
-            jsonDecode(utf8.decode(searchRes.bodyBytes)) as Map<String, dynamic>;
-        final files = (decoded['files'] as List?) ?? const [];
-        if (files.isNotEmpty) {
-          final existingId = (files.first as Map)['id']?.toString() ?? '';
-          if (existingId.isNotEmpty) {
-            await prefs.setString(_gdriveFolderIdKey, existingId);
-            return existingId;
+      Future<String?> searchFolder(String query) async {
+        final searchUri = Uri.https('www.googleapis.com', '/drive/v3/files', {
+          'q': query,
+          'fields': 'files(id,name)',
+          'pageSize': '10',
+        });
+        final searchRes = await client
+            .get(searchUri, headers: {'Authorization': 'Bearer $accessToken'})
+            .timeout(const Duration(seconds: 20));
+        if (searchRes.statusCode >= 200 && searchRes.statusCode < 300) {
+          final decoded = jsonDecode(utf8.decode(searchRes.bodyBytes))
+              as Map<String, dynamic>;
+          final files = (decoded['files'] as List?) ?? const [];
+          if (files.isNotEmpty) {
+            final existingId = (files.first as Map)['id']?.toString() ?? '';
+            if (existingId.isNotEmpty) return existingId;
           }
         }
+        return null;
       }
 
-      // Create the NotasApp root vault folder with Obsidian-Google-Drive metadata
+      // 1. Match by vault property first.
+      final propId = await searchFolder(
+        "mimeType='application/vnd.google-apps.folder' and trashed=false and "
+        "properties has { key='obsidian' and value='vault' } and "
+        "properties has { key='vault' and value='$escapedVault' }",
+      );
+      if (propId != null) {
+        await prefs.setString(_gdriveFolderIdKey, propId);
+        return propId;
+      }
+
+      // 2. Fallback: match by exact folder name in Drive root so Android and PC converge.
+      final nameId = await searchFolder(
+        "mimeType='application/vnd.google-apps.folder' and name='$escapedVault' and 'root' in parents and trashed=false",
+      );
+      if (nameId != null) {
+        await prefs.setString(_gdriveFolderIdKey, nameId);
+        return nameId;
+      }
+
+      // 3. Create the folder in Drive root.
       final createRes = await client
           .post(
             Uri.parse('https://www.googleapis.com/drive/v3/files'),
@@ -840,12 +941,12 @@ class CloudSyncService {
               'Content-Type': 'application/json',
             },
             body: jsonEncode({
-              'name': driveVaultName,
+              'name': vaultName,
               'mimeType': 'application/vnd.google-apps.folder',
-              'description': 'Obsidian Vault: $driveVaultName',
+              'description': 'NotasApp Sync Folder: $vaultName',
               'properties': {
                 'obsidian': 'vault',
-                'vault': driveVaultName,
+                'vault': vaultName,
               },
             }),
           )
@@ -853,7 +954,7 @@ class CloudSyncService {
 
       if (createRes.statusCode < 200 || createRes.statusCode >= 300) {
         throw Exception(
-          'No se pudo crear la carpeta $driveVaultName en Google Drive (HTTP ${createRes.statusCode}).',
+          'No se pudo crear la carpeta $vaultName en Google Drive (HTTP ${createRes.statusCode}).',
         );
       }
 
@@ -861,7 +962,8 @@ class CloudSyncService {
           jsonDecode(utf8.decode(createRes.bodyBytes)) as Map<String, dynamic>;
       final newId = created['id']?.toString() ?? '';
       if (newId.isEmpty) {
-        throw Exception('Google Drive no devolvió el ID de la carpeta $driveVaultName.');
+        throw Exception(
+            'Google Drive no devolvió el ID de la carpeta $vaultName.');
       }
       await prefs.setString(_gdriveFolderIdKey, newId);
       return newId;
@@ -874,10 +976,11 @@ class CloudSyncService {
     String accessToken, {
     String? folderId,
   }) async {
+    final vaultName = await getDriveFolderName();
     final client = http.Client();
     try {
       final escapedName = _escapeDriveQuery(bundleFileName);
-      final escapedVault = _escapeDriveQuery(driveVaultName);
+      final escapedVault = _escapeDriveQuery(vaultName);
 
       Future<String?> runQuery(String q) async {
         final uri = Uri.https('www.googleapis.com', '/drive/v3/files', {
@@ -924,6 +1027,7 @@ class CloudSyncService {
     try {
       var accessToken = await refreshGoogleDriveAccessToken();
       final prefs = await SharedPreferences.getInstance();
+      final vaultName = await getDriveFolderName();
       var folderId = await getOrCreateDriveVaultFolderId(accessToken);
       var fileId = prefs.getString(_gdriveFileIdKey)?.trim();
       if (fileId == null || fileId.isEmpty) {
@@ -946,7 +1050,7 @@ class CloudSyncService {
             'name': bundleFileName,
             'mimeType': 'application/json',
             'properties': {
-              'vault': driveVaultName,
+              'vault': vaultName,
               'path': bundleFileName,
             },
           };
@@ -1065,12 +1169,13 @@ class CloudSyncService {
     try {
       var accessToken = await refreshGoogleDriveAccessToken();
       final prefs = await SharedPreferences.getInstance();
+      final vaultName = await getDriveFolderName();
       final folderId = await getOrCreateDriveVaultFolderId(accessToken);
       final fileId = await findDriveBundleFileId(accessToken, folderId: folderId);
 
       if (fileId == null || fileId.isEmpty) {
         throw Exception(
-          'No se encontró "$bundleFileName" en tu carpeta NotasApp de Google Drive. Sube primero desde tu otro dispositivo.',
+          'No se encontró "$bundleFileName" en tu carpeta "$vaultName" de Google Drive. Sube primero desde tu otro dispositivo.',
         );
       }
 
@@ -1154,6 +1259,7 @@ class CloudSyncService {
     required String redirectUri,
     required String codeChallenge,
     required String state,
+    String prompt = 'consent',
   }) {
     final uri = Uri.https('accounts.google.com', '/o/oauth2/v2/auth', {
       'client_id': clientId.trim(),
@@ -1161,12 +1267,109 @@ class CloudSyncService {
       'response_type': 'code',
       'scope': 'https://www.googleapis.com/auth/drive.file',
       'access_type': 'offline',
-      'prompt': 'consent',
+      'prompt': prompt,
       'code_challenge': codeChallenge,
       'code_challenge_method': 'S256',
       'state': state,
     });
     return uri.toString();
+  }
+
+  static Future<String> _fetchDriveUserEmail(String accessToken) async {
+    final client = http.Client();
+    try {
+      final aboutRes = await client
+          .get(
+            Uri.parse(
+              'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)',
+            ),
+            headers: {'Authorization': 'Bearer $accessToken'},
+          )
+          .timeout(const Duration(seconds: 12));
+      if (aboutRes.statusCode >= 200 && aboutRes.statusCode < 300) {
+        final aboutJson =
+            jsonDecode(utf8.decode(aboutRes.bodyBytes)) as Map<String, dynamic>;
+        final user = aboutJson['user'] as Map<String, dynamic>?;
+        return user?['emailAddress']?.toString() ?? '';
+      }
+    } catch (_) {
+    } finally {
+      client.close();
+    }
+    return '';
+  }
+
+  /// End-user 1-click Google Drive sign-in using the app developer's own OAuth
+  /// configuration. Opens Google's native account chooser on Android and the
+  /// browser account selector on Windows Desktop.
+  static Future<String> connectGoogleAccount({String? folderName}) async {
+    if (folderName != null) {
+      await setDriveFolderName(folderName);
+    }
+
+    if (Platform.isAndroid) {
+      try {
+        final result = await _androidDriveAuthChannel
+            .invokeMapMethod<String, dynamic>('authorizeDrive');
+        final accessToken = result?['accessToken']?.toString() ?? '';
+        if (accessToken.isEmpty) {
+          throw Exception('Google no devolvió acceso a Google Drive.');
+        }
+
+        final prefs = await SharedPreferences.getInstance();
+        _cachedDriveAccessToken = accessToken;
+        _cachedDriveTokenExpiresAtMs =
+            DateTime.now().millisecondsSinceEpoch + (55 * 60 * 1000);
+        await prefs.setString(_gdriveAuthModeKey, 'android_play_services');
+
+        final email = await _fetchDriveUserEmail(accessToken);
+        if (email.isNotEmpty) {
+          await prefs.setString(_gdriveUserEmailKey, email);
+        }
+
+        await ensureDriveWorkspaceFolders(accessToken);
+        await _clearDriveError();
+        await refreshStatusNotifier();
+        return email;
+      } on PlatformException catch (e) {
+        throw Exception(
+          e.message ?? 'No se pudo conectar con Google Drive en Android.',
+        );
+      }
+    }
+
+    final clientId = defaultGoogleOAuthClientId.trim();
+    final clientSecret = defaultGoogleOAuthClientSecret.trim();
+    if (clientId.isEmpty) {
+      throw Exception(
+        'Esta compilación aún no incluye las credenciales OAuth de Google Cloud del proyecto (GOOGLE_OAUTH_CLIENT_ID).',
+      );
+    }
+
+    final email = await startGoogleCloudOAuthLogin(
+      clientId: clientId,
+      clientSecret: clientSecret,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_gdriveAuthModeKey, 'desktop_oauth');
+    return email;
+  }
+
+  /// Disconnects the active Google Drive account and clears cached tokens/folders.
+  static Future<void> disconnectGoogleAccount() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_gdriveAuthModeKey);
+    if (Platform.isAndroid) {
+      try {
+        await _androidDriveAuthChannel.invokeMethod<bool>('clearDriveAuth');
+      } catch (_) {}
+    }
+    await setGoogleDriveCredentials(
+      refreshToken: null,
+      clientId: '',
+      clientSecret: '',
+      tokenUrl: '',
+    );
   }
 
   /// Runs a loopback OAuth 2.0 + PKCE flow via the user's system browser.
@@ -1194,6 +1397,7 @@ class CloudSyncService {
       redirectUri: redirectUri,
       codeChallenge: challenge,
       state: state,
+      prompt: 'select_account consent',
     );
 
     try {
@@ -1303,25 +1507,10 @@ class CloudSyncService {
         _cachedDriveTokenExpiresAtMs =
             DateTime.now().millisecondsSinceEpoch + (expiresIn * 1000);
 
-        String email = '';
-        try {
-          final aboutRes = await client
-              .get(
-                Uri.parse(
-                  'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)',
-                ),
-                headers: {'Authorization': 'Bearer $accessToken'},
-              )
-              .timeout(const Duration(seconds: 12));
-          if (aboutRes.statusCode >= 200 && aboutRes.statusCode < 300) {
-            final aboutJson =
-                jsonDecode(utf8.decode(aboutRes.bodyBytes)) as Map<String, dynamic>;
-            final user = aboutJson['user'] as Map<String, dynamic>?;
-            email = user?['emailAddress']?.toString() ?? '';
-          }
-        } catch (_) {}
+        final email = await _fetchDriveUserEmail(accessToken);
 
         final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_gdriveAuthModeKey, 'desktop_oauth');
         if (email.isNotEmpty) {
           await prefs.setString(_gdriveUserEmailKey, email);
         }
@@ -1435,6 +1624,7 @@ class CloudSyncService {
     required String fileName,
     required String jsonContent,
   }) async {
+    final vaultName = await getDriveFolderName();
     final client = http.Client();
     try {
       final boundary = 'notas_bkp_${DateTime.now().millisecondsSinceEpoch}';
@@ -1442,7 +1632,7 @@ class CloudSyncService {
         'name': fileName,
         'mimeType': 'application/json',
         'parents': [folderId],
-        'properties': {'vault': driveVaultName, 'kind': 'backup'},
+        'properties': {'vault': vaultName, 'kind': 'backup'},
       };
       final payload = StringBuffer()
         ..write('--$boundary\r\n')

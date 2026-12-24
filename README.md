@@ -8,6 +8,21 @@ Aplicación multiplataforma (**Android** y **Windows PC**), *local-first* y sin 
 
 Encuentra a continuación el historial de versiones de la aplicación y sus instaladores oficiales para **Android (.apk)** y **Windows PC (.exe instalador / .zip portable)**.
 
+### [v1.4.2] - Actualizador de Windows Reparado y Conexión Simple con Google Drive
+**Fecha**: Diciembre 2026
+
+**📦 Enlace de Descarga:** [NotasApp-v1.4.2.apk](https://github.com/OscarAcosta17/notas/releases/download/v1.4.2/NotasApp-v1.4.2.apk) · [NotasApp-Setup-v1.4.2.exe](https://github.com/OscarAcosta17/notas/releases/download/v1.4.2/NotasApp-Setup-v1.4.2.exe) · [NotasApp-Windows-v1.4.2.zip](https://github.com/OscarAcosta17/notas/releases/download/v1.4.2/NotasApp-Windows-v1.4.2.zip)
+
+#### ✨ Novedades y Mejoras:
+* **🔄 Actualización Automática de Windows 100% Reparada:**
+  * Ahora, al pulsar **Instalar y Reiniciar** en Windows, el instalador se ejecuta en segundo plano de forma confiable tras cerrar la app, actualiza tu instalación y vuelve a abrir **NotasApp** automáticamente.
+* **☁️ Conexión con Google Drive Simple y Sin Configuraciones Técnicas:**
+  * Eliminados los campos técnicos de configuración manual: ahora solo ves **Conectar con Google** para elegir tu cuenta y un campo para elegir el **nombre de tu carpeta en Google Drive** (por defecto `NotasApp`).
+  * Desde **Cuenta y Carpeta** puedes renombrar tu carpeta, cambiar de cuenta o desconectarla en cualquier momento, compartiendo Ramos, **Respaldos** y **Aula USM** entre Android y PC.
+  * Sección de **Respaldo local y mantenimiento** más ordenada y directa.
+
+---
+
 ### [v1.4.1] - Android 17 Más Limpio, Configuración PC Nativa con Ícono Editable y Google Drive Unificado
 **Fecha**: Diciembre 2026
 

@@ -1,12 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../services/app_cache_service.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/database_helper.dart';
@@ -122,312 +121,35 @@ class _DataSettingsViewState extends ConsumerState<DataSettingsView> {
     }
   }
 
-  // --- Primary Unified Google Drive 3-Button Flow ---
+  // --- Primary Unified Google Drive 1-Click Connect + Folder Flow ---
 
   Future<void> _openGoogleConnectDialog({
     bool isRenewal = false,
     String? expiredMessage,
   }) async {
-    final clientIdCtrl = TextEditingController(
-      text: (_syncConfig.googleDriveClientId?.isNotEmpty == true)
-          ? _syncConfig.googleDriveClientId!
-          : CloudSyncService.defaultGoogleOAuthClientId,
-    );
-    final clientSecretCtrl = TextEditingController(
-      text: (_syncConfig.googleDriveClientSecret?.isNotEmpty == true)
-          ? _syncConfig.googleDriveClientSecret!
-          : CloudSyncService.defaultGoogleOAuthClientSecret,
-    );
-    final tokenCtrl = TextEditingController(
-      text: isRenewal ? '' : (_syncConfig.googleDriveRefreshToken ?? ''),
-    );
-
-    int tabIndex = 0; // 0: Google Cloud 1-Click, 1: Token rápido (ogd)
-    bool busy = false;
-    String? errorMsg;
-
-    final connected = await showDialog<bool>(
+    final result = await showDialog<String>(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (dialogCtx, setDialogState) {
-          final scheme = Theme.of(dialogCtx).colorScheme;
-          return AlertDialog(
-            title: Text(
-              isRenewal
-                  ? 'Renovar conexión con Google Drive'
-                  : 'Conectar Google Drive',
-            ),
-            content: SizedBox(
-              width: 440,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (isRenewal) ...[
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: scheme.errorContainer,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          expiredMessage ??
-                              'Tu sesión de Google Drive expiró. Vuelve a iniciar sesión para seguir sincronizando.',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: scheme.onErrorContainer,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    Text(
-                      'Crea automáticamente tu carpeta unificada en Drive:\n'
-                      'NotasApp/  ·  Respaldos/  ·  Aula USM/',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    SegmentedButton<int>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment<int>(
-                          value: 0,
-                          label: Text('Google Cloud'),
-                        ),
-                        ButtonSegment<int>(
-                          value: 1,
-                          label: Text('Token rápido'),
-                        ),
-                      ],
-                      selected: {tabIndex},
-                      onSelectionChanged: busy
-                          ? null
-                          : (sel) => setDialogState(() {
-                                tabIndex = sel.first;
-                                errorMsg = null;
-                              }),
-                    ),
-                    const SizedBox(height: 14),
-                    if (tabIndex == 0) ...[
-                      TextField(
-                        controller: clientIdCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Client ID (Google Cloud Console)',
-                          hintText: 'xxxx.apps.googleusercontent.com',
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: clientSecretCtrl,
-                        obscureText: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Client Secret (opcional en app escritorio)',
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      ExpansionTile(
-                        tilePadding: EdgeInsets.zero,
-                        title: Text(
-                          '¿Cómo obtenerlo en 3 pasos?',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Text(
-                              '1. Entra a Google Cloud Console y activa "Google Drive API".\n'
-                              '2. En Credenciales, crea un ID de cliente OAuth de tipo "App de escritorio".\n'
-                              '3. Pega el Client ID aquí y presiona "Iniciar sesión con Google".',
-                              style: TextStyle(
-                                fontSize: 12,
-                                height: 1.45,
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      FilledButton.icon(
-                        onPressed: busy
-                            ? null
-                            : () async {
-                                setDialogState(() {
-                                  busy = true;
-                                  errorMsg = null;
-                                });
-                                try {
-                                  await CloudSyncService
-                                      .startGoogleCloudOAuthLogin(
-                                    clientId: clientIdCtrl.text.trim(),
-                                    clientSecret: clientSecretCtrl.text.trim(),
-                                  );
-                                  if (dialogCtx.mounted) {
-                                    Navigator.pop(dialogCtx, true);
-                                  }
-                                } catch (e) {
-                                  setDialogState(() {
-                                    busy = false;
-                                    errorMsg = e
-                                        .toString()
-                                        .replaceFirst('Exception: ', '');
-                                  });
-                                }
-                              },
-                        icon: const Icon(Icons.login_rounded, size: 18),
-                        label: const Text('Iniciar sesión con Google'),
-                      ),
-                    ] else ...[
-                      OutlinedButton.icon(
-                        onPressed: busy
-                            ? null
-                            : () async {
-                                final uri = Uri.parse(
-                                    CloudSyncService.ogdAuthPortalUrl);
-                                final ok = await launchUrl(
-                                  uri,
-                                  mode: LaunchMode.externalApplication,
-                                );
-                                if (!ok) {
-                                  await Clipboard.setData(const ClipboardData(
-                                      text: CloudSyncService.ogdAuthPortalUrl));
-                                  setDialogState(() {
-                                    errorMsg =
-                                        'Enlace copiado: ${CloudSyncService.ogdAuthPortalUrl}';
-                                  });
-                                }
-                              },
-                        icon: const Icon(Icons.open_in_browser_rounded,
-                            size: 18),
-                        label: const Text('1. Abrir portal de acceso (ogd)'),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: tokenCtrl,
-                        maxLines: 2,
-                        decoration: InputDecoration(
-                          labelText: '2. Pega tu Refresh Token',
-                          hintText: '1//0...',
-                          suffixIcon: IconButton(
-                            tooltip: 'Pegar',
-                            icon: const Icon(Icons.content_paste_rounded),
-                            onPressed: () async {
-                              final clip =
-                                  await Clipboard.getData('text/plain');
-                              final pasted = clip?.text?.trim() ?? '';
-                              if (pasted.isNotEmpty) {
-                                tokenCtrl.text = pasted;
-                              }
-                            },
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      FilledButton.icon(
-                        onPressed: busy
-                            ? null
-                            : () async {
-                                final raw = tokenCtrl.text.trim();
-                                if (raw.isEmpty) {
-                                  setDialogState(() => errorMsg =
-                                      'Pega tu Refresh Token antes de guardar.');
-                                  return;
-                                }
-                                setDialogState(() {
-                                  busy = true;
-                                  errorMsg = null;
-                                });
-                                try {
-                                  await CloudSyncService
-                                      .setGoogleDriveCredentials(
-                                    refreshToken: raw,
-                                    clientId: '',
-                                    clientSecret: '',
-                                    tokenUrl: '',
-                                  );
-                                  final token = await CloudSyncService
-                                      .refreshGoogleDriveAccessToken();
-                                  await CloudSyncService
-                                      .ensureDriveWorkspaceFolders(token);
-                                  if (dialogCtx.mounted) {
-                                    Navigator.pop(dialogCtx, true);
-                                  }
-                                } catch (e) {
-                                  setDialogState(() {
-                                    busy = false;
-                                    errorMsg = e
-                                        .toString()
-                                        .replaceFirst('Exception: ', '');
-                                  });
-                                }
-                              },
-                        icon: const Icon(Icons.check_rounded, size: 18),
-                        label: const Text('Conectar y Guardar'),
-                      ),
-                    ],
-                    if (busy) ...[
-                      const SizedBox(height: 12),
-                      const LinearProgressIndicator(minHeight: 3),
-                    ],
-                    if (errorMsg != null) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        errorMsg!,
-                        style: TextStyle(color: scheme.error, fontSize: 12.5),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              if (_syncConfig.hasGoogleDriveAuth)
-                TextButton(
-                  onPressed: busy
-                      ? null
-                      : () async {
-                          await CloudSyncService.setGoogleDriveCredentials(
-                            refreshToken: null,
-                            clientId: '',
-                            clientSecret: '',
-                            tokenUrl: '',
-                          );
-                          if (dialogCtx.mounted) {
-                            Navigator.pop(dialogCtx, false);
-                          }
-                        },
-                  child: const Text('Desconectar'),
-                ),
-              TextButton(
-                onPressed: busy ? null : () => Navigator.pop(dialogCtx, false),
-                child: const Text('Cerrar'),
-              ),
-            ],
-          );
-        },
+      builder: (_) => _GoogleDriveConnectDialog(
+        initialFolderName: _syncConfig.googleDriveFolderName,
+        isConnected: _syncConfig.hasGoogleDriveAuth,
+        userEmail: _syncConfig.googleDriveUserEmail,
+        isRenewal: isRenewal,
+        expiredMessage: expiredMessage,
       ),
     );
 
-    clientIdCtrl.dispose();
-    clientSecretCtrl.dispose();
-    tokenCtrl.dispose();
-
     await _loadSyncConfig();
-    if (connected == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Google Drive conectado. Carpetas NotasApp, Respaldos y Aula USM listas.',
-          ),
-        ),
-      );
+    if (!mounted || result == null) return;
+    final folderName = _syncConfig.googleDriveFolderName;
+    final msg = switch (result) {
+      'connected' =>
+        'Google Drive conectado. Carpeta "$folderName" lista con Respaldos y Aula USM.',
+      'saved' => 'Carpeta en Google Drive actualizada a "$folderName".',
+      'disconnected' => 'Cuenta de Google Drive desconectada.',
+      _ => null,
+    };
+    if (msg != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     }
   }
 
@@ -529,7 +251,7 @@ class _DataSettingsViewState extends ConsumerState<DataSettingsView> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Recupera la última versión sincronizada o cualquier copia fechada de NotasApp/Respaldos/.',
+                    'Recupera la última versión sincronizada o cualquier copia fechada de ${_syncConfig.googleDriveFolderName}/Respaldos/.',
                     style: TextStyle(
                         fontSize: 13, color: scheme.onSurfaceVariant),
                   ),
@@ -715,75 +437,6 @@ class _DataSettingsViewState extends ConsumerState<DataSettingsView> {
     }
   }
 
-  Future<void> _openGithubSyncSetupDialog() async {
-    final tokenController =
-        TextEditingController(text: _syncConfig.githubToken ?? '');
-    final gistIdController =
-        TextEditingController(text: _syncConfig.gistId ?? '');
-
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('GitHub Gist Privado'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: tokenController,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Token Personal de GitHub (scope: gist)',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: gistIdController,
-                decoration: const InputDecoration(
-                  labelText: 'ID del Gist (opcional)',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          if (_syncConfig.hasGistAuth)
-            TextButton(
-              onPressed: () async {
-                await CloudSyncService.setGithubCredentials(
-                    token: null, gistId: '');
-                if (context.mounted) Navigator.pop(context, false);
-              },
-              child: const Text('Desconectar'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              await CloudSyncService.setGithubCredentials(
-                token: tokenController.text.trim(),
-                gistId: gistIdController.text.trim(),
-              );
-              if (context.mounted) Navigator.pop(context, true);
-            },
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
-    );
-
-    tokenController.dispose();
-    gistIdController.dispose();
-    await _loadSyncConfig();
-    if (saved == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Credenciales de GitHub Gist guardadas.')),
-      );
-    }
-  }
-
   Future<void> _exportPortableBundle() async {
     try {
       final bundle = await CloudSyncService.buildSyncBundle();
@@ -958,10 +611,10 @@ class _DataSettingsViewState extends ConsumerState<DataSettingsView> {
                               children: [
                                 Row(
                                   children: [
-                                    const Flexible(
+                                    Flexible(
                                       child: Text(
-                                        'Tu carpeta NotasApp',
-                                        style: TextStyle(
+                                        'Carpeta: ${_syncConfig.googleDriveFolderName}',
+                                        style: const TextStyle(
                                           fontWeight: FontWeight.w700,
                                           fontSize: 16,
                                         ),
@@ -1031,8 +684,8 @@ class _DataSettingsViewState extends ConsumerState<DataSettingsView> {
                             ),
                             label: Text(
                               _syncConfig.hasGoogleDriveAuth
-                                  ? 'Cuenta Google'
-                                  : 'Conectar Google',
+                                  ? 'Cuenta y Carpeta'
+                                  : 'Conectar con Google',
                             ),
                           ),
                           FilledButton.tonalIcon(
@@ -1086,7 +739,9 @@ class _DataSettingsViewState extends ConsumerState<DataSettingsView> {
                   const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
               title: const Text('Incluir archivos de Aula USM en Drive',
                   style: TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: const Text('Respalda en NotasApp/Aula USM/ (hasta 25 MB c/u)'),
+              subtitle: Text(
+                'Respalda en ${_syncConfig.googleDriveFolderName}/Aula USM/ (hasta 25 MB c/u)',
+              ),
               value: _syncConfig.syncAulaFiles,
               onChanged: (val) async {
                 await CloudSyncService.setSyncAulaFilesEnabled(val);
@@ -1149,11 +804,11 @@ class _DataSettingsViewState extends ConsumerState<DataSettingsView> {
                   color: tokens.accentColor,
                 ),
                 title: const Text(
-                  'Opciones avanzadas y respaldo local',
+                  'Respaldo local y mantenimiento',
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text(
-                  'Exportar/importar .json o .db, caché ($_cacheSizeStr) y otros métodos',
+                  'Exportar/importar .json o .db, carpeta local y caché ($_cacheSizeStr)',
                   style: TextStyle(
                       fontSize: 12.5, color: scheme.onSurfaceVariant),
                 ),
@@ -1206,15 +861,6 @@ class _DataSettingsViewState extends ConsumerState<DataSettingsView> {
                           )
                         : null,
                   ),
-                  ListTile(
-                    leading: const Icon(Icons.code_rounded),
-                    title: const Text('GitHub Gist Privado',
-                        style: TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: Text(
-                      _syncConfig.hasGistAuth ? 'Conectado' : 'Sin configurar',
-                    ),
-                    onTap: _openGithubSyncSetupDialog,
-                  ),
                   const SizedBox(height: 6),
                 ],
               ),
@@ -1233,6 +879,277 @@ class _DataSettingsViewState extends ConsumerState<DataSettingsView> {
       backgroundColor: scheme.surface,
       appBar: const FrostedAppBar(title: Text('Datos y Almacenamiento')),
       body: body,
+    );
+  }
+}
+
+class _GoogleDriveConnectDialog extends StatefulWidget {
+  final String initialFolderName;
+  final bool isConnected;
+  final String? userEmail;
+  final bool isRenewal;
+  final String? expiredMessage;
+
+  const _GoogleDriveConnectDialog({
+    required this.initialFolderName,
+    required this.isConnected,
+    this.userEmail,
+    this.isRenewal = false,
+    this.expiredMessage,
+  });
+
+  @override
+  State<_GoogleDriveConnectDialog> createState() =>
+      _GoogleDriveConnectDialogState();
+}
+
+class _GoogleDriveConnectDialogState extends State<_GoogleDriveConnectDialog> {
+  late final TextEditingController _folderCtrl;
+  bool _busy = false;
+  String? _errorMsg;
+
+  @override
+  void initState() {
+    super.initState();
+    _folderCtrl = TextEditingController(text: widget.initialFolderName);
+  }
+
+  @override
+  void dispose() {
+    _folderCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _connectGoogle() async {
+    setState(() {
+      _busy = true;
+      _errorMsg = null;
+    });
+    try {
+      await CloudSyncService.connectGoogleAccount(
+        folderName: _folderCtrl.text,
+      );
+      if (!mounted) return;
+      Navigator.pop(context, 'connected');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _errorMsg = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _saveFolderOnly() async {
+    setState(() {
+      _busy = true;
+      _errorMsg = null;
+    });
+    try {
+      final previous = CloudSyncService.sanitizeDriveFolderName(
+        widget.initialFolderName,
+      );
+      final updated = await CloudSyncService.setDriveFolderName(
+        _folderCtrl.text,
+      );
+      if (updated != previous && widget.isConnected && !widget.isRenewal) {
+        final token = await CloudSyncService.refreshGoogleDriveAccessToken();
+        await CloudSyncService.ensureDriveWorkspaceFolders(token);
+      }
+      if (!mounted) return;
+      Navigator.pop(context, 'saved');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _errorMsg = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _switchAccount() async {
+    setState(() {
+      _busy = true;
+      _errorMsg = null;
+    });
+    try {
+      await CloudSyncService.disconnectGoogleAccount();
+      await CloudSyncService.connectGoogleAccount(
+        folderName: _folderCtrl.text,
+      );
+      if (!mounted) return;
+      Navigator.pop(context, 'connected');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _errorMsg = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _disconnect() async {
+    setState(() {
+      _busy = true;
+      _errorMsg = null;
+    });
+    try {
+      await CloudSyncService.disconnectGoogleAccount();
+      if (!mounted) return;
+      Navigator.pop(context, 'disconnected');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _errorMsg = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final showConnectPrimary = !widget.isConnected || widget.isRenewal;
+    final sanitizedPreview = CloudSyncService.sanitizeDriveFolderName(
+      _folderCtrl.text,
+    );
+
+    return AlertDialog(
+      title: Text(
+        widget.isRenewal
+            ? 'Renovar conexión con Google'
+            : (widget.isConnected
+                ? 'Cuenta y carpeta de Google Drive'
+                : 'Conectar con Google'),
+      ),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.isRenewal) ...[
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: scheme.errorContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    widget.expiredMessage ??
+                        'Tu sesión de Google Drive expiró. Elige tu cuenta nuevamente para seguir sincronizando.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: scheme.onErrorContainer,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (widget.isConnected && !widget.isRenewal) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.verified_user_rounded,
+                        size: 18,
+                        color: scheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          widget.userEmail?.isNotEmpty == true
+                              ? widget.userEmail!
+                              : 'Cuenta de Google conectada',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
+              TextField(
+                controller: _folderCtrl,
+                enabled: !_busy,
+                textInputAction: TextInputAction.done,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: 'Nombre de la carpeta en Google Drive',
+                  hintText: CloudSyncService.driveVaultName,
+                  prefixIcon: const Icon(Icons.folder_rounded),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'NotasApp guardará tus ramos, copias y archivos de Aula USM en:\n'
+                '$sanitizedPreview/  ·  $sanitizedPreview/Respaldos/  ·  $sanitizedPreview/Aula USM/',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.4,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (showConnectPrimary) ...[
+                FilledButton.icon(
+                  onPressed: _busy ? null : _connectGoogle,
+                  icon: const Icon(Icons.account_circle_rounded, size: 19),
+                  label: const Text('Conectar con Google'),
+                ),
+              ] else ...[
+                FilledButton.icon(
+                  onPressed: _busy ? null : _saveFolderOnly,
+                  icon: const Icon(Icons.save_rounded, size: 18),
+                  label: const Text('Guardar carpeta'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _switchAccount,
+                  icon: const Icon(Icons.switch_account_rounded, size: 18),
+                  label: const Text('Cambiar cuenta'),
+                ),
+              ],
+              if (_busy) ...[
+                const SizedBox(height: 12),
+                const LinearProgressIndicator(minHeight: 3),
+              ],
+              if (_errorMsg != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _errorMsg!,
+                  style: TextStyle(color: scheme.error, fontSize: 12.5),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        if (widget.isConnected)
+          TextButton(
+            onPressed: _busy ? null : _disconnect,
+            child: const Text('Desconectar'),
+          ),
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: const Text('Cerrar'),
+        ),
+      ],
     );
   }
 }

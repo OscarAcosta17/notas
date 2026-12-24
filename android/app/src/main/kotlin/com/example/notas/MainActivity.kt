@@ -27,6 +27,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Scope
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -50,11 +55,14 @@ class MainActivity: FlutterActivity() {
     private val TIMEZONE_CHANNEL = "com.example.notas/timezone"
     private val SECURE_STORAGE_CHANNEL = "com.example.notas/secure_storage"
     private val UPDATER_CHANNEL = "com.example.notas/updater"
+    private val GOOGLE_DRIVE_AUTH_CHANNEL = "com.example.notas/google_drive_auth"
 
     private val pickDirRequestCode = 9412
     private val notifPermRequestCode = 9413
+    private val driveAuthRequestCode = 9414
     private var pendingDirResult: MethodChannel.Result? = null
     private var pendingNotifPermResult: MethodChannel.Result? = null
+    private var pendingDriveAuthResult: MethodChannel.Result? = null
     private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -137,6 +145,19 @@ class MainActivity: FlutterActivity() {
                 "installApk" -> {
                     val apkPath = call.argument<String>("path")
                     result.success(launchApkInstaller(apkPath))
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, GOOGLE_DRIVE_AUTH_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "authorizeDrive" -> requestGoogleDriveAuth(interactive = true, result = result)
+                "silentAuthorizeDrive" -> requestGoogleDriveAuth(interactive = false, result = result)
+                "clearDriveAuth" -> {
+                    Identity.getSignInClient(this)
+                        .signOut()
+                        .addOnCompleteListener { result.success(true) }
                 }
                 else -> result.notImplemented()
             }
@@ -552,7 +573,125 @@ class MainActivity: FlutterActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
+    private fun requestGoogleDriveAuth(interactive: Boolean, result: MethodChannel.Result) {
+        if (interactive && pendingDriveAuthResult != null) {
+            result.error("BUSY", "Ya hay una ventana de acceso de Google abierta.", null)
+            return
+        }
+        val request = AuthorizationRequest.Builder()
+            .setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.file")))
+            .build()
+
+        Identity.getAuthorizationClient(this)
+            .authorize(request)
+            .addOnSuccessListener { authResult ->
+                val pending = authResult.pendingIntent
+                if (authResult.hasResolution() && pending != null) {
+                    if (!interactive) {
+                        result.success(mapOf("needsConsent" to true))
+                        return@addOnSuccessListener
+                    }
+                    try {
+                        pendingDriveAuthResult = result
+                        startIntentSenderForResult(
+                            pending.intentSender,
+                            driveAuthRequestCode,
+                            null,
+                            0,
+                            0,
+                            0,
+                            null,
+                        )
+                    } catch (e: Exception) {
+                        pendingDriveAuthResult = null
+                        result.error(
+                            "AUTH_FAILED",
+                            e.localizedMessage ?: "No se pudo abrir el selector de cuentas de Google.",
+                            null,
+                        )
+                    }
+                } else {
+                    val token = authResult.accessToken
+                    if (!token.isNullOrBlank()) {
+                        result.success(mapOf("accessToken" to token))
+                    } else {
+                        result.error(
+                            "AUTH_FAILED",
+                            "No se recibió acceso a Google Drive.",
+                            null,
+                        )
+                    }
+                }
+            }
+            .addOnFailureListener { err ->
+                val msg = if (err is ApiException) {
+                    describeDriveAuthError(err)
+                } else {
+                    err.localizedMessage ?: "No se pudo conectar con Google Drive."
+                }
+                result.error("AUTH_FAILED", msg, null)
+            }
+    }
+
+    private fun describeDriveAuthError(e: ApiException): String {
+        val code = e.statusCode
+        val raw = e.message.orEmpty()
+        val missingConfig = code == CommonStatusCodes.DEVELOPER_ERROR ||
+            raw.contains("28444", ignoreCase = true) ||
+            raw.contains("DEVELOPER_ERROR", ignoreCase = true) ||
+            (code == 16 && (raw.contains("client", ignoreCase = true) ||
+                raw.contains("caller", ignoreCase = true) ||
+                raw.contains("credential", ignoreCase = true)))
+        return when {
+            missingConfig -> "Falta registrar el paquete com.example.notas y su huella SHA-1 en Google Cloud Console."
+            code == CommonStatusCodes.NETWORK_ERROR -> "Sin conexión a internet para conectar con Google."
+            code == CommonStatusCodes.API_NOT_CONNECTED ||
+                code == CommonStatusCodes.SERVICE_VERSION_UPDATE_REQUIRED ||
+                code == CommonStatusCodes.SERVICE_DISABLED -> "Google Play Services no está disponible o requiere actualización."
+            code == CommonStatusCodes.SIGN_IN_REQUIRED -> "Se requiere volver a iniciar sesión con tu cuenta de Google."
+            else -> "No se pudo conectar con Google Drive (código $code). Intenta nuevamente."
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == driveAuthRequestCode) {
+            val res = pendingDriveAuthResult
+            pendingDriveAuthResult = null
+            if (res == null) return
+            if (data == null) {
+                if (resultCode == Activity.RESULT_CANCELED) {
+                    res.error("CANCELLED", "Inicio de sesión cancelado.", null)
+                } else {
+                    res.error("AUTH_FAILED", "Google no devolvió respuesta de autorización.", null)
+                }
+                return
+            }
+            try {
+                val authResult = Identity.getAuthorizationClient(this)
+                    .getAuthorizationResultFromIntent(data)
+                val token = authResult.accessToken
+                if (!token.isNullOrBlank()) {
+                    res.success(mapOf("accessToken" to token))
+                } else if (resultCode == Activity.RESULT_CANCELED) {
+                    res.error("CANCELLED", "Inicio de sesión cancelado.", null)
+                } else {
+                    res.error("AUTH_FAILED", "No se recibió acceso a Google Drive.", null)
+                }
+            } catch (e: ApiException) {
+                val raw = e.message.orEmpty()
+                val looksLikeDevError = raw.contains("28444", ignoreCase = true) ||
+                    raw.contains("DEVELOPER_ERROR", ignoreCase = true) ||
+                    raw.contains("client", ignoreCase = true)
+                if (e.statusCode == CommonStatusCodes.CANCELED && !looksLikeDevError) {
+                    res.error("CANCELLED", "Inicio de sesión cancelado.", null)
+                } else {
+                    res.error("AUTH_FAILED", describeDriveAuthError(e), null)
+                }
+            } catch (e: Exception) {
+                res.error("AUTH_FAILED", e.localizedMessage ?: "Error al procesar la cuenta de Google.", null)
+            }
+            return
+        }
         if (requestCode == pickDirRequestCode) {
             val res = pendingDirResult
             pendingDirResult = null

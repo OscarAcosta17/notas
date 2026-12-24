@@ -303,5 +303,85 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  *app-release.a
       expect(uri.queryParameters['code_challenge_method'], 'S256');
       expect(uri.queryParameters['state'], 'state_xyz');
     });
+
+    test('CloudSyncService sanitizes custom Drive folder name and clears cached IDs on rename', () async {
+      expect(CloudSyncService.sanitizeDriveFolderName('  '), 'NotasApp');
+      expect(
+        CloudSyncService.sanitizeDriveFolderName(r'Mi/Universidad:Notas*2026'),
+        'Mi Universidad Notas 2026',
+      );
+
+      SharedPreferences.setMockInitialValues({
+        'sync_gdrive_vault_name': 'NotasApp',
+        'sync_gdrive_folder_id': 'old_root',
+        'sync_gdrive_backups_folder_id': 'old_bkp',
+        'sync_gdrive_aula_folder_id': 'old_aula',
+        'sync_gdrive_file_id': 'old_file',
+      });
+
+      // Keeping the same name preserves cached IDs.
+      expect(await CloudSyncService.setDriveFolderName('NotasApp'), 'NotasApp');
+      var prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('sync_gdrive_folder_id'), 'old_root');
+
+      // Renaming clears cached IDs so Drive resolves/creates the new folder.
+      expect(await CloudSyncService.setDriveFolderName('Universidad/USM'), 'Universidad USM');
+      expect(await CloudSyncService.getDriveFolderName(), 'Universidad USM');
+      prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('sync_gdrive_folder_id'), isNull);
+      expect(prefs.getString('sync_gdrive_backups_folder_id'), isNull);
+      expect(prefs.getString('sync_gdrive_aula_folder_id'), isNull);
+      expect(prefs.getString('sync_gdrive_file_id'), isNull);
+    });
+
+    test('UpdaterService builds valid UTF-16LE VBS launcher and parses Windows update script in PowerShell', () {
+      final vbs = UpdaterService.buildWindowsVbsLauncher(
+        powerShellExePath: r'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe',
+        scriptPath: r'C:\Users\Óscar\AppData\Local\Temp\NotasApp_cache\update.ps1',
+      );
+      expect(vbs, contains('CreateObject("WScript.Shell")'));
+      expect(vbs, contains('0, False'));
+      expect(
+        vbs,
+        contains(r'""C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe""'),
+      );
+
+      final encoded = UpdaterService.encodeUtf16LeWithBom('Óscar');
+      expect(encoded.sublist(0, 2), equals([0xFF, 0xFE]));
+      expect(encoded.length, equals(2 + ('Óscar'.codeUnits.length * 2)));
+
+      final script = UpdaterService.buildWindowsUpdateScript(
+        currentPid: 9999,
+        packagePath: r'C:\Temp\update_v1.4.2.exe',
+        currentExePath: r'C:\Users\Óscar\AppData\Local\Programs\NotasApp\notas.exe',
+        appDir: r'C:\Users\Óscar\AppData\Local\Programs\NotasApp',
+        extractDir: r'C:\Temp\extract',
+        logPath: r'C:\Temp\windows_update.log',
+        innoLogPath: r'C:\Temp\inno.log',
+        isExeInstaller: true,
+        needsElevation: false,
+        vbsLauncherPath: r'C:\Temp\launch.vbs',
+      );
+      expect(script, contains(r'$vbsPath = '));
+      expect(script, contains(r'$innoArgsLine = ($innoArgs -join '));
+      expect(script, contains('Stop-Process -Id \$currentPid -Force'));
+
+      if (Platform.isWindows) {
+        final tmp = Directory.systemTemp.createTempSync('notas_ps_ast_');
+        try {
+          final psFile = File('${tmp.path}\\update.ps1')..writeAsStringSync(script);
+          final res = Process.runSync('powershell.exe', [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            "\$e=\$null;\$t=\$null;[void][System.Management.Automation.Language.Parser]::ParseFile('${psFile.path.replaceAll("'", "''")}',[ref]\$t,[ref]\$e);Write-Output \$e.Count",
+          ]);
+          expect(res.exitCode, 0);
+          expect(res.stdout.toString().trim(), '0');
+        } finally {
+          tmp.deleteSync(recursive: true);
+        }
+      }
+    });
   });
 }
