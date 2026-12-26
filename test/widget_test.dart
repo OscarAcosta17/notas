@@ -20,6 +20,7 @@ import 'package:notas/viewmodels/categoria_provider.dart';
 import 'package:notas/viewmodels/ramo_provider.dart';
 import 'package:notas/viewmodels/semestre_provider.dart';
 import 'package:notas/viewmodels/settings_provider.dart';
+import 'package:notas/views/app_info_view.dart';
 import 'package:notas/views/aula_view.dart';
 import 'package:notas/views/bug_report_sheet.dart';
 import 'package:notas/views/formula_editor_dialog.dart';
@@ -1171,6 +1172,59 @@ void main() {
       expect(find.text('Ícono de la App (Windows)'), findsOneWidget);
       expect(find.text('Cristal A+'), findsOneWidget);
       expect(find.text('Minimalista (Nuevo)'), findsOneWidget);
+    });
+
+    testWidgets('DriveUpdateBanner renders remote change alert and handles actions',
+        (WidgetTester tester) async {
+      var applied = false;
+      var dismissed = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DriveUpdateBanner(
+              info: DriveRemoteUpdateInfo(
+                fileId: 'file_1',
+                remoteModifiedTime: DateTime.utc(2026, 12, 26, 15, 30),
+                folderName: 'Universidad',
+              ),
+              busy: false,
+              onApply: () => applied = true,
+              onDismiss: () => dismissed = true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cambios nuevos en Google Drive'), findsOneWidget);
+      expect(find.textContaining('en Universidad'), findsOneWidget);
+
+      await tester.tap(find.text('Actualizar'));
+      await tester.pump();
+      expect(applied, isTrue);
+
+      await tester.tap(find.byTooltip('Descartar'));
+      await tester.pump();
+      expect(dismissed, isTrue);
+    });
+
+    testWidgets('AppInfoView displays v1.5.0 Novedades dialog',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: AppInfoView(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Novedades'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Novedades (v1.5.0)'), findsOneWidget);
+      expect(find.textContaining('Google Drive'), findsOneWidget);
     });
   });
 }

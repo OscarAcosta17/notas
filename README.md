@@ -8,6 +8,30 @@ Aplicación multiplataforma (**Android** y **Windows PC**), *local-first* y sin 
 
 Encuentra a continuación el historial de versiones de la aplicación y sus instaladores oficiales para **Android (.apk)** y **Windows PC (.exe instalador / .zip portable)**.
 
+### [v1.5.0] - Aviso de Cambios en Drive, Seguridad Reforzada, Firma Privada y Mantenimiento
+**Fecha**: Diciembre 2026
+
+**📦 Enlace de Descarga:** [NotasApp-v1.5.0.apk](https://github.com/OscarAcosta17/notas/releases/download/v1.5.0/NotasApp-v1.5.0.apk) · [NotasApp-Setup-v1.5.0.exe](https://github.com/OscarAcosta17/notas/releases/download/v1.5.0/NotasApp-Setup-v1.5.0.exe) · [NotasApp-Windows-v1.5.0.zip](https://github.com/OscarAcosta17/notas/releases/download/v1.5.0/NotasApp-Windows-v1.5.0.zip)
+
+> **Importante para usuarios de Android:** A partir de **`v1.5.0`**, los lanzamientos oficiales de Android se firman con una clave de publicación propia. Si vienes de `v1.4.4` o anterior, **guarda una copia** (Google Drive o `.json`), desinstala la versión anterior una única vez e instala `NotasApp-v1.5.0.apk`. Desde `v1.5.0` en adelante todas las actualizaciones volverán a instalarse directo encima. *(En Windows no hace falta desinstalar: actualiza normal desde la app.)*
+
+#### ✨ Novedades y Mejoras:
+* **🔔 Mini Alerta de Cambios en Google Drive al Abrir:**
+  * Si editaste tus ramos o notas en otro dispositivo, al abrir **NotasApp** verás un banner compacto arriba avisándote la fecha y carpeta del cambio, con botones **Actualizar** o **Descartar**.
+  * Funciona de manera silenciosa: si no tienes conexión o no hay cambios nuevos, no molesta ni interrumpe tu trabajo.
+* **🔐 Mayor Protección de Credenciales y Lanzamientos:**
+  * Los lanzamientos oficiales de Android pasan a usar firma privada propia.
+  * Almacenamiento estricto en Android KeyStore y Windows DPAPI (no guarda credenciales en texto plano si falla el cifrado del sistema).
+  * Limpieza ampliada de datos sensibles en reportes de error y rotación automática del log del actualizador de Windows.
+* **📦 Mantenimiento de Dependencias y Estabilidad:**
+  * Actualización segura de las librerías base del proyecto (`http`, `crypto`, `shared_preferences`, `flutter_local_notifications`, `home_widget`, `file_picker`, `url_launcher`, `math_expressions`, `html`, `timezone`).
+* **🧪 Pruebas Instrumentadas en Android y CI Continuo:**
+  * Nueva suite de pruebas end-to-end en emulador Android (flujo académico + cifrado real del dispositivo) y verificación automática en Linux y Windows en cada cambio a `main`.
+* **ℹ️ Acerca de y Privacidad Actualizados:**
+  * Se actualizó el diálogo de **Novedades** y la **Política de Privacidad** dentro de la app.
+
+---
+
 ### [v1.4.4] - Ícono Material You Predeterminado y Cambio Real de Ícono en Windows
 **Fecha**: Diciembre 2026
 

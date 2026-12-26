@@ -392,5 +392,72 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  *app-release.a
         }
       }
     });
+
+    test('SecureCredentialStore fails closed when native encryption fails', () async {
+      SharedPreferences.setMockInitialValues({});
+      SecureCredentialStore.forceFailClosedInTests = true;
+      SecureCredentialStore.dpapiEncryptOverride = (_) => null;
+      SecureCredentialStore.androidEncryptOverride = (_) async => null;
+      try {
+        await expectLater(
+          SecureCredentialStore.write('fail_closed_key', 'top_secret'),
+          throwsA(isA<SecureStorageException>()),
+        );
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('fail_closed_key'), isNull);
+        expect(prefs.getString('sec_plain_fail_closed_key'), isNull);
+      } finally {
+        SecureCredentialStore.forceFailClosedInTests = false;
+        SecureCredentialStore.dpapiEncryptOverride = null;
+        SecureCredentialStore.androidEncryptOverride = null;
+      }
+    });
+
+    test('CloudSyncService.isRemoteTimestampNewer respects baseline, skew tolerance, and dismissed revision', () {
+      final base = DateTime.utc(2026, 12, 26, 12, 0, 0);
+
+      expect(
+        CloudSyncService.isRemoteTimestampNewer(
+          remoteModifiedTime: base.add(const Duration(seconds: 5)),
+          localBaseline: base,
+        ),
+        isFalse,
+      );
+
+      final newer = base.add(const Duration(minutes: 2));
+      expect(
+        CloudSyncService.isRemoteTimestampNewer(
+          remoteModifiedTime: newer,
+          localBaseline: base,
+        ),
+        isTrue,
+      );
+
+      expect(
+        CloudSyncService.isRemoteTimestampNewer(
+          remoteModifiedTime: newer,
+          localBaseline: base,
+          dismissedRemoteTime: newer,
+        ),
+        isFalse,
+      );
+
+      expect(
+        CloudSyncService.isRemoteTimestampNewer(
+          remoteModifiedTime: newer.add(const Duration(minutes: 3)),
+          localBaseline: base,
+          dismissedRemoteTime: newer,
+        ),
+        isTrue,
+      );
+
+      expect(
+        CloudSyncService.isRemoteTimestampNewer(
+          remoteModifiedTime: newer,
+          localBaseline: null,
+        ),
+        isTrue,
+      );
+    });
   });
 }

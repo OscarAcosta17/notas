@@ -35,6 +35,7 @@ class DesktopShell extends ConsumerStatefulWidget {
   final int agendaRefreshTick;
   final int aulaRefreshTick;
   final VoidCallback onAcademicDataChanged;
+  final Widget? driveUpdateBanner;
 
   const DesktopShell({
     super.key,
@@ -49,6 +50,7 @@ class DesktopShell extends ConsumerStatefulWidget {
     required this.agendaRefreshTick,
     required this.aulaRefreshTick,
     required this.onAcademicDataChanged,
+    this.driveUpdateBanner,
   });
 
   @override
@@ -262,6 +264,11 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
               children: [
                 _buildTopBar(context, glass, settings.isDarkMode, activeSem, selectedRamo),
                 Divider(height: 1, color: glass.glassBorder),
+                if (widget.driveUpdateBanner != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                    child: widget.driveUpdateBanner!,
+                  ),
                 Expanded(
                   child: Row(
                     children: [

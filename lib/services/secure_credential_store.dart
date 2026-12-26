@@ -57,6 +57,15 @@ typedef _CryptUnprotectDataDart = int Function(
   Pointer<_WinDataBlob> pDataOut,
 );
 
+/// Thrown when platform-native encryption (Android KeyStore or Windows DPAPI)
+/// is unavailable or fails, preventing plaintext credential fallback.
+class SecureStorageException implements Exception {
+  final String message;
+  const SecureStorageException(this.message);
+  @override
+  String toString() => message;
+}
+
 /// Encrypted-at-rest credential store backed by Android KeyStore (AES-GCM),
 /// Windows DPAPI (`CryptProtectData`), and transparent migration from legacy
 /// plaintext `SharedPreferences` entries.
@@ -73,6 +82,15 @@ class SecureCredentialStore {
 
   @visibleForTesting
   static bool allowDpapiInTests = false;
+
+  @visibleForTesting
+  static bool forceFailClosedInTests = false;
+
+  @visibleForTesting
+  static Future<String?> Function(String)? androidEncryptOverride;
+
+  @visibleForTesting
+  static String? Function(String)? dpapiEncryptOverride;
 
   static DynamicLibrary? _kernel32;
   static DynamicLibrary? _crypt32;
@@ -98,12 +116,18 @@ class SecureCredentialStore {
       return decrypted;
     }
 
-    // Legacy plaintext entry: return it and transparently migrate to encrypted storage.
-    await write(key, raw);
+    // Legacy plaintext entry: return it and try migrating to encrypted storage.
+    try {
+      await write(key, raw);
+    } catch (e) {
+      debugPrint('No se pudo migrar credencial legada a almacenamiento cifrado: $e');
+    }
     return raw;
   }
 
   /// Encrypts and writes [value] for [key], or deletes [key] when null/empty.
+  /// Fail-closed on Android and Windows: throws [SecureStorageException] rather
+  /// than persisting secrets in plaintext.
   static Future<void> write(String key, String? value) async {
     final prefs = await SharedPreferences.getInstance();
     if (value == null || value.isEmpty) {
@@ -112,28 +136,44 @@ class SecureCredentialStore {
       return;
     }
 
-    if (_isTestEnv && !allowDpapiInTests) {
+    if (_isTestEnv && !allowDpapiInTests && !forceFailClosedInTests) {
       await prefs.setString(key, '$_testPlainPrefix$value');
       return;
     }
 
     if (Platform.isAndroid) {
-      final encrypted = await _encryptAndroid(value);
-      if (encrypted != null) {
-        await prefs.setString(key, encrypted);
-        return;
+      final encrypted = androidEncryptOverride != null
+          ? await androidEncryptOverride!(value)
+          : await _encryptAndroid(value);
+      if (encrypted == null || !encrypted.startsWith(_androidPrefix)) {
+        throw const SecureStorageException(
+          'No se pudo cifrar la credencial con Android KeyStore.',
+        );
       }
+      await prefs.setString(key, encrypted);
+      return;
     }
 
     if (Platform.isWindows) {
-      final encrypted = _encryptDpapi(value);
-      if (encrypted != null) {
-        await prefs.setString(key, encrypted);
-        return;
+      final encrypted = dpapiEncryptOverride != null
+          ? dpapiEncryptOverride!(value)
+          : _encryptDpapi(value);
+      if (encrypted == null || !encrypted.startsWith(_dpapiPrefix)) {
+        throw const SecureStorageException(
+          'No se pudo cifrar la credencial con Windows DPAPI.',
+        );
       }
+      await prefs.setString(key, encrypted);
+      return;
     }
 
-    // Fallback on unsupported desktop OS or restricted environments.
+    if (forceFailClosedInTests) {
+      throw const SecureStorageException(
+        'Almacenamiento cifrado no disponible en esta plataforma.',
+      );
+    }
+
+    // Fallback on unsupported desktop OS (e.g. Linux without keyring).
     await prefs.setString(key, value);
   }
 

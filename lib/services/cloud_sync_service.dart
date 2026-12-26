@@ -13,6 +13,18 @@ import 'aula_settings_service.dart' as aula_settings;
 import 'database_helper.dart';
 import 'secure_credential_store.dart';
 
+class DriveRemoteUpdateInfo {
+  final String fileId;
+  final DateTime remoteModifiedTime;
+  final String folderName;
+
+  const DriveRemoteUpdateInfo({
+    required this.fileId,
+    required this.remoteModifiedTime,
+    required this.folderName,
+  });
+}
+
 class DriveBackupEntry {
   final String id;
   final String name;
@@ -149,6 +161,9 @@ class CloudSyncService {
   static const _gdriveBackupsFolderIdKey = 'sync_gdrive_backups_folder_id';
   static const _gdriveAulaFolderIdKey = 'sync_gdrive_aula_folder_id';
   static const _gdriveFileIdKey = 'sync_gdrive_file_id';
+  static const _gdriveRemoteModifiedTimeKey = 'sync_gdrive_remote_modified_time';
+  static const _gdriveDismissedRemoteMtimeKey =
+      'sync_gdrive_dismissed_remote_mtime';
   static const _gdriveClientIdKey = 'sync_gdrive_client_id';
   static const _gdriveClientSecretKey = 'sync_gdrive_client_secret';
   static const _gdriveTokenUrlKey = 'sync_gdrive_token_url';
@@ -388,6 +403,8 @@ class CloudSyncService {
       await prefs.remove(_gdriveBackupsFolderIdKey);
       await prefs.remove(_gdriveAulaFolderIdKey);
       await prefs.remove(_gdriveFileIdKey);
+      await prefs.remove(_gdriveRemoteModifiedTimeKey);
+      await prefs.remove(_gdriveDismissedRemoteMtimeKey);
       await prefs.remove(_gdriveUserEmailKey);
     } else {
       await SecureCredentialStore.write(_gdriveRefreshTokenKey, refreshToken.trim());
@@ -1077,7 +1094,7 @@ class CloudSyncService {
             return driveClient
                 .patch(
                   Uri.parse(
-                    'https://www.googleapis.com/upload/drive/v3/files/$targetFileId?uploadType=multipart&fields=id',
+                    'https://www.googleapis.com/upload/drive/v3/files/$targetFileId?uploadType=multipart&fields=id,modifiedTime',
                   ),
                   headers: headers,
                   body: bodyBytes,
@@ -1087,7 +1104,7 @@ class CloudSyncService {
           return driveClient
               .post(
                 Uri.parse(
-                  'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
+                  'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime',
                 ),
                 headers: headers,
                 body: bodyBytes,
@@ -1144,6 +1161,16 @@ class CloudSyncService {
         if (savedFileId.isNotEmpty) {
           await prefs.setString(_gdriveFileIdKey, savedFileId);
         }
+        final uploadedMtime = decoded['modifiedTime']?.toString();
+        if (uploadedMtime != null && uploadedMtime.isNotEmpty) {
+          await prefs.setString(_gdriveRemoteModifiedTimeKey, uploadedMtime);
+        } else {
+          await prefs.setString(
+            _gdriveRemoteModifiedTimeKey,
+            DateTime.now().toUtc().toIso8601String(),
+          );
+        }
+        await prefs.remove(_gdriveDismissedRemoteMtimeKey);
         await _clearDriveError();
         await _recordLastSync();
         await refreshStatusNotifier();
@@ -1225,6 +1252,25 @@ class CloudSyncService {
 
         final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
         await prefs.setString(_gdriveFileIdKey, fileId);
+        try {
+          final metaRes = await driveClient
+              .get(
+                Uri.parse(
+                  'https://www.googleapis.com/drive/v3/files/$fileId?fields=modifiedTime',
+                ),
+                headers: {'Authorization': 'Bearer $accessToken'},
+              )
+              .timeout(const Duration(seconds: 8));
+          if (metaRes.statusCode >= 200 && metaRes.statusCode < 300) {
+            final meta = jsonDecode(utf8.decode(metaRes.bodyBytes))
+                as Map<String, dynamic>;
+            final mtime = meta['modifiedTime']?.toString();
+            if (mtime != null && mtime.isNotEmpty) {
+              await prefs.setString(_gdriveRemoteModifiedTimeKey, mtime);
+            }
+          }
+        } catch (_) {}
+        await prefs.remove(_gdriveDismissedRemoteMtimeKey);
         await applySyncBundle(decoded);
         await _clearDriveError();
         await refreshStatusNotifier();
@@ -1725,6 +1771,110 @@ class CloudSyncService {
     return _listBackupsInFolder(accessToken, folders.backupsId);
   }
 
+  /// Pure helper that compares a remote Drive `modifiedTime` against the last
+  /// synced baseline and any dismissed revision timestamp.
+  static bool isRemoteTimestampNewer({
+    required DateTime remoteModifiedTime,
+    DateTime? localBaseline,
+    DateTime? dismissedRemoteTime,
+    Duration clockSkewTolerance = const Duration(seconds: 10),
+  }) {
+    final remoteUtc = remoteModifiedTime.toUtc();
+    if (dismissedRemoteTime != null &&
+        !remoteUtc.isAfter(
+          dismissedRemoteTime.toUtc().add(const Duration(seconds: 1)),
+        )) {
+      return false;
+    }
+    if (localBaseline == null) {
+      return true;
+    }
+    return remoteUtc.isAfter(localBaseline.toUtc().add(clockSkewTolerance));
+  }
+
+  /// Marks a remote Drive revision as dismissed so the startup mini-alert does
+  /// not reappear until a newer revision is uploaded from another device.
+  static Future<void> dismissRemoteDriveChange(
+    DateTime remoteModifiedTime,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _gdriveDismissedRemoteMtimeKey,
+      remoteModifiedTime.toUtc().toIso8601String(),
+    );
+  }
+
+  /// Lightweight metadata-only startup check for newer changes in Google Drive.
+  /// Silently returns `null` when offline, unconfigured, or in tests.
+  static Future<DriveRemoteUpdateInfo?> checkForRemoteDriveChanges() async {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) {
+      return null;
+    }
+    try {
+      final config = await getConfig();
+      if (!config.hasGoogleDriveAuth) return null;
+
+      final prefs = await SharedPreferences.getInstance();
+      final accessToken = await refreshGoogleDriveAccessToken()
+          .timeout(const Duration(seconds: 8));
+      var fileId = prefs.getString(_gdriveFileIdKey)?.trim();
+      if (fileId == null || fileId.isEmpty) {
+        final folderId = prefs.getString(_gdriveFolderIdKey)?.trim();
+        fileId = await findDriveBundleFileId(
+          accessToken,
+          folderId: (folderId != null && folderId.isNotEmpty) ? folderId : null,
+        ).timeout(const Duration(seconds: 8));
+      }
+      if (fileId == null || fileId.isEmpty) return null;
+
+      final client = http.Client();
+      try {
+        final res = await client
+            .get(
+              Uri.parse(
+                'https://www.googleapis.com/drive/v3/files/$fileId?fields=id,modifiedTime,trashed',
+              ),
+              headers: {'Authorization': 'Bearer $accessToken'},
+            )
+            .timeout(const Duration(seconds: 8));
+        if (res.statusCode < 200 || res.statusCode >= 300) return null;
+        final meta =
+            jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        if (meta['trashed'] == true) return null;
+        final remoteMtime =
+            DateTime.tryParse(meta['modifiedTime']?.toString() ?? '');
+        if (remoteMtime == null) return null;
+
+        final baseline = DateTime.tryParse(
+          prefs.getString(_gdriveRemoteModifiedTimeKey) ??
+              prefs.getString(_lastSyncKey) ??
+              '',
+        );
+        final dismissed = DateTime.tryParse(
+          prefs.getString(_gdriveDismissedRemoteMtimeKey) ?? '',
+        );
+
+        if (!isRemoteTimestampNewer(
+          remoteModifiedTime: remoteMtime,
+          localBaseline: baseline,
+          dismissedRemoteTime: dismissed,
+        )) {
+          return null;
+        }
+
+        return DriveRemoteUpdateInfo(
+          fileId: fileId,
+          remoteModifiedTime: remoteMtime,
+          folderName: config.googleDriveFolderName,
+        );
+      } finally {
+        client.close();
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<void> restoreDriveBackup(String fileId) async {
     final accessToken = await refreshGoogleDriveAccessToken();
     final client = http.Client();
@@ -1743,6 +1893,12 @@ class CloudSyncService {
       final decoded =
           jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
       await applySyncBundle(decoded);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _gdriveRemoteModifiedTimeKey,
+        DateTime.now().toUtc().toIso8601String(),
+      );
+      await prefs.remove(_gdriveDismissedRemoteMtimeKey);
       await _clearDriveError();
       await refreshStatusNotifier();
     } finally {

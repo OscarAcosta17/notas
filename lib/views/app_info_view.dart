@@ -41,14 +41,14 @@ class _AppInfoViewState extends State<AppInfoView> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Novedades (v1.4.1)'),
+        title: const Text('Novedades (v1.5.0)'),
         content: const SingleChildScrollView(
           child: Text(
-            '• 🎨 Android 17 más coherente: Botones en cápsula, chips y controles más limpios sin dobles marcos ni bordes pesados.\n'
-            '• 🖥️ Configuraciones reales de PC: Windows oculta opciones exclusivas de Android, elimina encabezados repetidos y muestra solo lo esencial.\n'
-            '• ✨ Nuevo ícono de PC nítido y editable en vivo: Ícono de alta resolución con esquinas redondeadas y cambio instantáneo desde Apariencia (6 diseños).\n'
-            '• ☁️ Google Drive unificado (3 botones): Conecta tu cuenta con Google Cloud o token rápido, sincroniza Ramos, copias de seguridad fechadas y archivos de Aula USM en una sola carpeta NotasApp/.\n'
-            '• 🔄 Actualizaciones mejoradas en Android y Windows: Instalador nativo más confiable en Android y corrección del título de ventana en Windows.',
+            '• 🔔 Aviso de cambios en Google Drive al iniciar: Si editaste tus ramos o notas en otro dispositivo, verás una mini alerta discreta arriba para actualizar o descartar en un toque.\n'
+            '• 🔐 Mayor seguridad en lanzamientos y credenciales: Firma oficial privada para Android (si vienes de v1.4.4 o anterior, reinstala esta versión una sola vez) y cifrado estricto de credenciales en Android KeyStore y Windows DPAPI.\n'
+            '• 📦 Mantenimiento de dependencias: Actualización segura de librerías base para mejor estabilidad y compatibilidad.\n'
+            '• 🧪 Pruebas instrumentadas en emulador Android: Cobertura end-to-end del flujo principal y almacenamiento cifrado real.\n'
+            '• 🎨 Incluye todo lo reciente: Ícono Material You por defecto, cambio real de ícono y accesos directos en Windows, y actualizador automático con reinicio limpio.',
           ),
         ),
         actions: [
@@ -68,9 +68,12 @@ class _AppInfoViewState extends State<AppInfoView> {
         title: const Text('Política de Privacidad'),
         content: const SingleChildScrollView(
           child: Text(
-            'Todos tus datos (notas, ramos y configuraciones) se guardan de manera estrictamente local en tu dispositivo.\n\n'
-            'La aplicación se conecta a internet únicamente para buscar y descargar nuevas versiones desde GitHub.\n\n'
-            'Ninguna de tu información académica o personal es recopilada ni transmitida a servidores externos.',
+            'NotasApp es local-first: todos tus semestres, ramos, evaluaciones, horarios y ajustes se guardan localmente en tu dispositivo mediante SQLite.\n\n'
+            'La app no usa servidores propios, publicidad ni telemetría. Solo se conecta a internet de forma opcional para:\n'
+            '• Google Drive (permiso mínimo drive.file sobre tu carpeta elegida).\n'
+            '• Aula USM (conexión directa desde tu dispositivo).\n'
+            '• GitHub Releases (consulta y descarga de actualizaciones).\n\n'
+            'Las credenciales y sesiones se almacenan cifradas en el dispositivo (Android KeyStore / Windows DPAPI) y nunca se incluyen en respaldos.',
           ),
         ),
         actions: [

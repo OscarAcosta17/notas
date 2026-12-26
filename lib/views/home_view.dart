@@ -10,6 +10,8 @@ import '../services/widget_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/desktop_glass.dart';
 import '../theme/expressive_widgets.dart';
+import '../viewmodels/categoria_provider.dart';
+import '../viewmodels/ramo_provider.dart';
 import '../viewmodels/semestre_provider.dart';
 import '../viewmodels/settings_provider.dart';
 import 'add_semestre_dialog.dart';
@@ -31,6 +33,7 @@ class HomeView extends ConsumerStatefulWidget {
 
 class _HomeViewState extends ConsumerState<HomeView> {
   static const String _lastSemesterKey = 'last_semester_id';
+  static bool _startupDriveCheckDone = false;
 
   int _currentTab = 0;
   int? _programmaticTargetTab;
@@ -39,6 +42,8 @@ class _HomeViewState extends ConsumerState<HomeView> {
   int _horarioRefreshTick = 0;
   int _agendaRefreshTick = 0;
   final int _aulaRefreshTick = 0;
+  DriveRemoteUpdateInfo? _pendingDriveUpdate;
+  bool _applyingDriveUpdate = false;
 
   late final PageController _pageController;
   final GlobalKey<SemestreDetailViewState> _semestreDetailKey = GlobalKey<SemestreDetailViewState>();
@@ -55,10 +60,67 @@ class _HomeViewState extends ConsumerState<HomeView> {
         CloudSyncService.refreshStatusNotifier().then((status) {
           if (mounted && status.isExpired) {
             _showDriveTokenExpiredDialog(status.message);
+          } else if (mounted &&
+              status.state == DriveSyncState.synced &&
+              !_startupDriveCheckDone) {
+            _startupDriveCheckDone = true;
+            unawaited(_checkRemoteDriveChangesOnStartup());
           }
         });
       }
     });
+  }
+
+  Future<void> _checkRemoteDriveChangesOnStartup() async {
+    final update = await CloudSyncService.checkForRemoteDriveChanges();
+    if (update != null && mounted) {
+      setState(() => _pendingDriveUpdate = update);
+    }
+  }
+
+  Future<void> _applyRemoteDriveUpdate() async {
+    if (_applyingDriveUpdate) return;
+    setState(() => _applyingDriveUpdate = true);
+    try {
+      await CloudSyncService.downloadFromGoogleDrive();
+      if (!mounted) return;
+      await ref.read(settingsProvider.notifier).reloadSettings();
+      ref.invalidate(semestreProvider);
+      ref.invalidate(ramoProvider);
+      ref.invalidate(categoriaProvider);
+      if (!mounted) return;
+      setState(() {
+        _pendingDriveUpdate = null;
+        _applyingDriveUpdate = false;
+        _horarioRefreshTick++;
+        _agendaRefreshTick++;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Datos actualizados desde Google Drive.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _applyingDriveUpdate = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'No se pudo actualizar desde Drive: ${e.toString().replaceFirst('Exception: ', '')}',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _dismissRemoteDriveUpdate() async {
+    final info = _pendingDriveUpdate;
+    if (info != null) {
+      await CloudSyncService.dismissRemoteDriveChange(info.remoteModifiedTime);
+    }
+    if (mounted) {
+      setState(() => _pendingDriveUpdate = null);
+    }
   }
 
   Future<void> _loadPersistedSemester() async {
@@ -747,11 +809,21 @@ class _HomeViewState extends ConsumerState<HomeView> {
       activeSemestre = idx != -1 ? semestres[idx] : semestres.last;
     }
 
+    final driveBanner = _pendingDriveUpdate != null
+        ? DriveUpdateBanner(
+            info: _pendingDriveUpdate!,
+            busy: _applyingDriveUpdate,
+            onApply: _applyRemoteDriveUpdate,
+            onDismiss: _dismissRemoteDriveUpdate,
+          )
+        : null;
+
     if (DesktopLayout.isDesktopShell(context)) {
       return DesktopShell(
         semestres: semestres,
         activeSemestre: activeSemestre,
         currentTab: _currentTab,
+        driveUpdateBanner: driveBanner,
         onSelectTab: (idx) {
           if (_currentTab != idx) {
             setState(() => _currentTab = idx);
@@ -841,6 +913,13 @@ class _HomeViewState extends ConsumerState<HomeView> {
               ],
             ),
           ),
+          if (driveBanner != null)
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + kToolbarHeight + 8,
+              left: 16,
+              right: 16,
+              child: driveBanner,
+            ),
           Positioned(
             left: 0,
             right: 0,
@@ -858,6 +937,99 @@ class _HomeViewState extends ConsumerState<HomeView> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class DriveUpdateBanner extends StatelessWidget {
+  final DriveRemoteUpdateInfo info;
+  final bool busy;
+  final VoidCallback onApply;
+  final VoidCallback onDismiss;
+
+  const DriveUpdateBanner({
+    super.key,
+    required this.info,
+    required this.busy,
+    required this.onApply,
+    required this.onDismiss,
+  });
+
+  String _formatTime(DateTime dt) {
+    final local = dt.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(local.day)}/${two(local.month)} ${two(local.hour)}:${two(local.minute)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final tokens = context.visualTokens;
+
+    return Material(
+      color: scheme.surfaceContainerHigh,
+      elevation: 2,
+      shadowColor: Colors.black.withValues(alpha: 0.18),
+      borderRadius: BorderRadius.circular(tokens.cardRadius),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(tokens.cardRadius),
+          border: Border.all(
+            color: tokens.accentColor.withValues(alpha: 0.45),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.cloud_sync_rounded, color: tokens.accentColor, size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Cambios nuevos en Google Drive',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    'Actualizado ${_formatTime(info.remoteModifiedTime)} en ${info.folderName}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.tonal(
+              onPressed: busy ? null : onApply,
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+              ),
+              child: busy
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Actualizar', style: TextStyle(fontSize: 12)),
+            ),
+            IconButton(
+              tooltip: 'Descartar',
+              visualDensity: VisualDensity.compact,
+              onPressed: busy ? null : onDismiss,
+              icon: const Icon(Icons.close_rounded, size: 18),
+            ),
+          ],
+        ),
       ),
     );
   }

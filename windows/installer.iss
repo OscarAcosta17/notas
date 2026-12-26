@@ -1,9 +1,9 @@
 ; Inno Setup 6 script for NotasApp Windows Installer
 #ifndef AppTag
-  #define AppTag "v1.4.4"
+  #define AppTag "v1.5.0"
 #endif
 #ifndef AppVer
-  #define AppVer "1.4.4"
+  #define AppVer "1.5.0"
 #endif
 #ifndef BuildDir
   #define BuildDir "..\build\windows\x64\runner\Release"
