@@ -369,7 +369,7 @@ class MainActivity: FlutterActivity() {
             pkgInfo.versionCode.toLong()
         }
         return mapOf(
-            "versionName" to (pkgInfo.versionName ?: "1.3.1"),
+            "versionName" to (pkgInfo.versionName ?: "unknown"),
             "versionCode" to versionCode,
             "packageName" to packageName,
             "abis" to Build.SUPPORTED_ABIS.toList(),

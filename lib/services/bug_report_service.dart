@@ -104,6 +104,14 @@ class BugReportService {
       '[GOOGLE_TOKEN_REDACTED]',
     );
     out = out.replaceAll(
+      RegExp(r'\bGOCSPX-[A-Za-z0-9_\-]{10,}\b'),
+      '[GOOGLE_SECRET_REDACTED]',
+    );
+    out = out.replaceAll(
+      RegExp(r'\bya29\.[A-Za-z0-9._\-]{10,}\b'),
+      '[GOOGLE_ACCESS_TOKEN_REDACTED]',
+    );
+    out = out.replaceAll(
       RegExp(r'[A-Za-z]:\\Users\\[^\\\/\r\n]+', caseSensitive: false),
       r'C:\Users\<USER>',
     );
@@ -289,13 +297,13 @@ class BugReportService {
     bool includeLogs = true,
     String? appVersionOverride,
   }) async {
-    String versionText = appVersionOverride ?? 'v1.3.1+27';
+    String versionText = appVersionOverride ?? 'desconocida';
     if (appVersionOverride == null) {
       try {
         final info = await PackageInfo.fromPlatform();
         versionText = 'v${info.version}+${info.buildNumber}';
       } catch (_) {
-        versionText = 'v1.3.1+27';
+        versionText = 'desconocida';
       }
     }
 

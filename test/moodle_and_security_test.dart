@@ -115,6 +115,7 @@ void main() {
           'Error calling https://aula.usm.cl/api?wstoken=my_secret_ws&sesskey=sess_999 '
           'Cookie: MoodleSession=cookie_abc123; Authorization: Bearer eyJhbGciOi.test '
           'ghp_1234567890abcdefghijklmnopqrstuvwx 1//0gabcdef1234567890 '
+          'GOCSPX-abcdef1234567890_SECRET ya29.a0ARrdaM_exampleAccessToken '
           r'at C:\Users\oscar\OneDrive\Documentos\notas and /home/oscar/vault/note.md';
 
       final redacted = BugReportService.redactSensitiveText(sample);
@@ -125,10 +126,14 @@ void main() {
       expect(redacted, isNot(contains('eyJhbGciOi.test')));
       expect(redacted, isNot(contains('ghp_1234567890')));
       expect(redacted, isNot(contains('1//0gabcdef1234567890')));
+      expect(redacted, isNot(contains('GOCSPX-abcdef1234567890_SECRET')));
+      expect(redacted, isNot(contains('ya29.a0ARrdaM_exampleAccessToken')));
       expect(redacted, isNot(contains(r'C:\Users\oscar')));
       expect(redacted, isNot(contains('/home/oscar')));
       expect(redacted, contains('wstoken=[REDACTED]'));
       expect(redacted, contains('MoodleSession=[REDACTED]'));
+      expect(redacted, contains('[GOOGLE_SECRET_REDACTED]'));
+      expect(redacted, contains('[GOOGLE_ACCESS_TOKEN_REDACTED]'));
       expect(redacted, contains(r'C:\Users\<USER>'));
       expect(redacted, contains('/home/<USER>'));
     });
@@ -367,6 +372,8 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  *app-release.a
       expect(script, contains('Stop-Process -Id \$currentPid -Force'));
       expect(script, contains('[System.IO.Path]::GetDirectoryName('));
       expect(script, isNot(contains('Split-Path -LiteralPath')));
+      expect(script, contains('262144'));
+      expect(script, contains('-Tail 200'));
 
       if (Platform.isWindows) {
         final tmp = Directory.systemTemp.createTempSync('notas_ps_ast_');

@@ -268,6 +268,12 @@ class UpdaterService {
 
 function Write-UpdateLog([string]\$Message) {
   try {
+    if ((Test-Path -LiteralPath \$logPath) -and ((Get-Item -LiteralPath \$logPath).Length -gt 262144)) {
+      \$trimmed = Get-Content -LiteralPath \$logPath -Tail 200 -ErrorAction SilentlyContinue
+      if (\$trimmed) {
+        Set-Content -LiteralPath \$logPath -Value \$trimmed -Encoding UTF8
+      }
+    }
     \$ts = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
     Add-Content -LiteralPath \$logPath -Value "[\$ts] \$Message" -Encoding UTF8
   } catch {}
